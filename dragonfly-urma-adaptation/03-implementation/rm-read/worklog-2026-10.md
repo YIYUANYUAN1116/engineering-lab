@@ -109,3 +109,10 @@
 - 复核产品入口、fallback、Parent/Child 生命周期、worker、pool、native 和 shutdown，记录 4 项问题：P1 destination close 失败丢失 handle/预算提前退休，P1 Child 握手/Offer/Done 无 deadline；P2 Parent 撤权失败未登记 retained source，P2 取消后的 source/lease 结果交接缺口。均已确认存在于 `c9326af` 基线，未确认本次清理新增回归。
 - 通过临时失败注入复现 destination lease close 返回 Err 后普通 reap 仍错误返回 `Ok(true)`；日志 `/tmp/urma-review-lease-close.log`，临时测试代码已还原。其余项依据静态控制流，不要求先拿到真机才能修复。
 - 本轮只 review，没有修改生产代码；细节和修复顺序见 [整体代码 Review](./urma-rm-read-only-code-review.md)。
+
+## 2026-10-10：修复整体 Review 的 R1–R4
+
+- 根据用户“修吧”落实四项修复：destination close 失败归还 handle；资源回复/transfer/lane 的取消 guard；Parent 注册即登记、失败保留与撤权阶段重试；Child 从 lane acquisition 到 terminal 的绝对 deadline，Parent 发布前错误/超时主动 abort lane。
+- cleanup batch 取消恢复未释放 source，shutdown 继续处理生命周期命令，精确 owner generation 完成退休后可重复 cleanup。sourceWorkers=0 和 worker 模式共用交接处理；不确定 source 和 Storage 消费中的 lease 继续 fail closed。未侵入 Storage GC/引入 Region。
+- 新增 7 个回归测试；Storage 完整套件 234 passed、1 ignored，最后修改后 URMA 用例复核 123 passed、1 ignored；Client 策略 8 passed，两种构建无 warning，fmt/diff 通过。首次受限运行的 TCP bind 失败已通过允许本地监听的重跑解决。
+- 修复代码已提交 `7613714`，配套文档随本轮提交，未 push；修复设计、验证和真机边界见 [生命周期修复](./urma-rm-read-lifecycle-fixes.md)。

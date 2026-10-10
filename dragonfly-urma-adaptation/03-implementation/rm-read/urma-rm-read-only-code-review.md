@@ -66,3 +66,7 @@ Child publish lease 也忽略 reply.send 结果。owner 已将 buffer 放入 pub
 先 R1，再完成 R3/R4 的 owner 交接和阶段保留，随后补 R2 的完整 deadline 与发布前错误终结；deadline 修复可以同时推进，但不得绕过资源保留。
 
 清理提交已有验证：Storage 227 passed/1 ignored、Client 策略 8 passed、配置 5 passed、C shim 12 组、两种 Client 构建及 fmt/diff 通过。本轮没有重复全部测试；只针对 R1 做预期失败复现，已还原工作区。R2–R4 是可从控制流确定的缺口，硬件不是修复的前提；provider 并发、安全撤权、性能和跨节点故障测试仍需真机。
+
+## 后续修复状态（2026-10-10）
+
+用户授权修复后，R1–R4 已在 `urma-rm-read-only-cleanup` 落实并提交 `7613714`。新增 7 个故障/取消回归用例，Storage 234 passed、1 ignored，Client 策略 8 passed，两种构建通过。实施说明与具体边界见 [生命周期修复](./urma-rm-read-lifecycle-fixes.md)。上文行号和问题描述保留为 `dba17f4` 的历史审查记录。

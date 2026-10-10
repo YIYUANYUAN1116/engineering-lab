@@ -62,3 +62,7 @@ READ-only 清理已完成，下一步审查该独立分支并开展目标栈的 
 ## 2026-10-10：清理后整体 Review
 
 清理代码 `dba17f4`、实施文档 `f23198b` 已提交，未 push。整体审查发现 4 项基线已有缺口（2 P1、2 P2），涉及 destination 关闭失败的 handle 保留、Child 全流程 deadline、Parent 撤权失败登记、取消后的资源结果交接。destination lease 问题已离线失败注入复现并还原临时测试；本轮未修改生产代码。问题说明及修复顺序见 [整体代码 Review](./urma-rm-read-only-code-review.md)。
+
+## 2026-10-10：整体 Review 四项修复完成（`7613714`）
+
+R1–R4 已修复：关闭失败保留 handle/预算，资源结果和 transfer 取消有 guard，Parent source 注册即登记并保留撤权重试，lane/Piece 正常流程共用绝对 deadline，Parent 发布前失败主动终结 lane。未引入 Region/Storage GC 依赖。Storage **234 passed、1 ignored**，最终 URMA 复核 **123 passed、1 ignored**，Client 策略 **8 passed**，两种 Client 构建及 fmt/diff 通过。修复代码已提交 `7613714`，配套文档随本轮提交，未 push；未访问真机。详见 [生命周期修复](./urma-rm-read-lifecycle-fixes.md)。
