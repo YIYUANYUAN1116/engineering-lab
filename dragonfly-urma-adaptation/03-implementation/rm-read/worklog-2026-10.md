@@ -123,3 +123,10 @@
 - 审查 URMA 全部 Rust 模块、native shim 职责和 Storage client/server/downloader 接入。识别 owner 单复数与 session/transfer 命名歧义、wire/FSM/dispatcher 混合、destination policy/native 混合，以及 source 文件内共用 Child orphan retry 的位置问题。
 - 建议第一批命名/helper 和明确职责拆分，第二批收敛 Parent source tracker、Fabric owner loop 与 Runtime 编排；共用 retry 调度不等于统一授权证明，Storage 消费中的 lease 不能进入自动回收。
 - 本轮只新增结构评估与状态/台账，没有修改生产代码，没有重复完整测试。全文件命名表、证据与实施顺序见 [结构 Review](./urma-rm-read-structure-review.md)。
+
+## 2026-10-10：按限定两批实施 READ-only 结构整理
+
+- 第一批完成四个模块重命名：read_owner → read_registry，read_owners → read_table，read_buffer_pool → destination_pool，read_wr_credit → wr_admission；原有类型和算法保留。
+- 第二批 read_session 拆为 read_transfer/child、parent，单 Piece 类型改为 ChildTransfer、ParentTransfer；共用小 helper 在 mod.rs，测试随职责搬移，harness 名称/入口不变。同步 client/server/native 内部路径引用。
+- 没有执行其它结构建议，未改变协议、provider gate、预算、native 线程归属、Storage 消费/回收或日志字段。逐段 token 比对确认核心实现无变化，原有测试/helper 未减少。
+- Storage 234 passed、1 ignored，Client 策略 8 passed，Client 两种 feature check 无 warning，最终 Storage lib tests 编译和 fmt/diff 通过；未访问真机。代码已提交 `442a057`，配套文档随本轮提交，未 push。详见 [结构 Review 实施记录](./urma-rm-read-structure-review.md)。

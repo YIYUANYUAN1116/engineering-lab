@@ -153,3 +153,30 @@ C shim 约 1429 行，包含 context/JFC/endpoint/source/READ post/poll/close，
 每批复用现有验证：fmt/diff、Storage `--features urma --offline --lib`、Client fallback 策略用例、Client 两种 feature 构建；仅碰 C shim/ABI 时重跑 shim tests。保留 close 失败、回复取消、source batch 取消、deadline、worker lost、flush identity、pool accounting 等既有测试。纯移动不新增镜像测试，不借目录重构修改协议版本、日志含义、provider gate 或 Storage GC。
 
 本轮没有重复运行完整测试。修复提交验证为 Storage 234 passed/1 ignored，最终 URMA 复核 123 passed/1 ignored，Client 策略 8 passed、两种构建通过；详见 [生命周期修复](./urma-rm-read-lifecycle-fixes.md)。结构建议不构成真机并发和撤权验证。
+
+## 6. 2026-10-10：按用户限定范围实施最小整理
+
+基于 `7613714`，仅实施以下两批；前文完整目标布局仍是建议，不代表本轮全部落地。代码已提交 `442a057`，配套文档随本轮提交，未 push。
+
+第一批仅重命名模块并同步引用：
+
+| 原模块 | 当前模块 |
+|---|---|
+| `read_owner` | `read_registry` |
+| `read_owners` | `read_table` |
+| `read_buffer_pool` | `destination_pool` |
+| `read_wr_credit` | `wr_admission` |
+
+保留 `ReadOwnerRegistry`、`ReadOwners`、`ReadBufferPool`、`ReadWrCredits` 等现有类型和实现，避免扩展改名范围。
+
+第二批将 `read_session.rs` 拆为：
+
+- `read_transfer/child.rs`：`ChildTransfer`（原 `ChildTransportSession`）、Child driver/progress/timing、destination lease 与取消清理；Child 专用 native descriptor 转换与 deadline helper。
+- `read_transfer/parent.rs`：`ParentTransfer`（原 `ParentSourceSession`）、source-state 通知、注册/发布/等待 drain/撤权、pending revoke 与 terminal；Parent 专用 segment generation 与 wire Offer 转换。
+- `read_transfer/mod.rs`：模块导出和两端共用的小型 `protocol` 错误 helper。无 omnibus DTO 或兼容 session re-export。
+
+client/server/harness 改为直接引用相应端；单 Piece 局部变量改名 transfer。保留原持久 lane/session 字段、错误字符串、日志字段及测量口径。原有测试随职责搬移；`read_session_harness.rs` 及真机测试完整路径不变。未拆 protocol/control、destination/native、Runtime/Fabric；未提取 CleanupRetries、改变 source tracker 或触碰 C shim。
+
+验证：Storage **234 passed、1 ignored**；Client URMA fallback/cache **8 passed**；Client 启用/禁用 URMA 的 offline check 均通过，无 warning；最后局部变量改名后 Storage 全部 lib tests 再编译通过；fmt/diff 检查通过。逐段 token 比对确认 Parent/Child 生命周期、deadline、descriptor 转换和 driver 除类型名、注释与位置外一致，原有测试/helpers 共 12 项全部保留。未运行 ignored 真机 harness。
+
+日志：`/tmp/urma-structure-storage.log`、`/tmp/urma-structure-storage-build.log`、`/tmp/urma-structure-client-tests.log`、`/tmp/urma-structure-client-check.log`、`/tmp/urma-structure-default-check.log`。运行使用本地 UMDK include 与 build-perftest lib；首次未设置 UMDK 环境的构建在 header 检查退出，设置正确环境后通过；Storage 控制面测试使用本地监听权限。

@@ -70,3 +70,7 @@ R1–R4 已修复：关闭失败保留 handle/预算，资源结果和 transfer 
 ## 2026-10-10：URMA 文件与职责结构 Review
 
 代码 `7613714`、生命周期文档 `25b25ca` 已提交，未 push。完成 URMA 与 client/server 接入结构审查：第一批明确 registry/table 命名，拆 Parent/Child transfer、wire/state 与 handshake/lane、destination policy/native，并提取 source/Child 共用 cleanup retry 调度；第二批考虑 ParentSourceTracker、Fabric owner loop 与 Runtime 编排。保留预算唯一性、native 线程归属、授权证明及 Storage 消费边界；本轮没有结构改码或重复完整测试。完整命名对照与分批建议见 [文件与代码结构 Review](./urma-rm-read-structure-review.md)。
+
+## 2026-10-10：最小范围结构整理完成（`442a057`）
+
+按用户限定范围，仅重命名 `read_registry`、`read_table`、`destination_pool`、`wr_admission`，将单 Piece session 拆成 `read_transfer/child.rs` / `parent.rs`，类型改为 ChildTransfer / ParentTransfer。其它结构建议暂不执行；原持久 lane、真机 harness 路径、协议/生命周期/日志行为保持。Storage 234 passed、1 ignored，Client 策略 8 passed，两种 Client 构建、最终 Storage test 编译与 fmt/diff 通过。代码已提交 `442a057`，配套文档随本轮提交，未 push。具体边界见 [结构 Review 实施记录](./urma-rm-read-structure-review.md#6-2026-10-10按用户限定范围实施最小整理)。
