@@ -52,3 +52,12 @@
 - 详细设计、配置、观测字段、基线仍需验证的撤权前提及真机对照见 [source 工作线程池原型](./urma-read-source-workers.md)。本条是离线实现记录，没有真机 run/吞吐结论。
 
 - 本次离线验证：Storage 334 passed、1 ignored；配置 1 passed；Client 启用/禁用 URMA 编译及格式/diff 检查通过。
+
+## 2026-10-10：source 工作线程池 review 修复
+
+- 基于代码提交 `4b9ad80`；修复提交 `c9326af`。
+- 修复 worker 退出与完成队列排空的竞态，防止真实完成或准确退休凭证被误判 lost。
+- owner 接管发送失败的注册结果，内部清理结果明确回传；确定未发布的 source 最多尝试三次清理，100/500 ms 退避。重试耗尽、worker 丢失和注册不确定保留资源与身份。
+- 内部清理及重试计入 owner/shutdown 推进条件，不增加 Storage GC 或 Piece 协议耦合。
+- 新增四项回归；Storage 338 passed、1 ignored，Client 启用/禁用 URMA 编译与格式/diff 检查通过。无真机结果。
+- 发送成功后接收者消费前取消的交接窗口尚待单独设计；详见 [source 工作线程池原型](./urma-read-source-workers.md)。

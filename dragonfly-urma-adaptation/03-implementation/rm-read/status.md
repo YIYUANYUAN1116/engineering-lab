@@ -23,6 +23,10 @@
 - 继续单 Piece 能力和 DFUR v5；默认 `sourceWorkers: 0`，显式开启前须确认部署 provider 的并发契约。
 - 该路线优先于继续扩大 Region/GC 集成；设计与验证边界见 [source 工作线程池原型](./urma-read-source-workers.md)及 [10 月台账](./worklog-2026-10.md)。
 
+### source 工作线程池 review 修复
+
+基于 `4b9ad80` 的修复已提交为 `c9326af`：完成消息处理前快照退出 worker；owner 跟踪无人接收 source，内部清理最多尝试三次，失败退避 100/500 ms；不确定注册或 worker 丢失保留身份、资源和预算。内部清理纳入 owner/shutdown 推进条件。离线 Storage **338 passed、1 ignored**，Client 启用/禁用 URMA 编译及格式/diff 检查通过。回复发送成功后消费前取消的交接窗口仍待处理，没有真机并发/撤权证据。
+
 ## 未完成项
 
 - 失败、撤权竞态和不同部署栈组合的完整门禁尚未完成；控制超时、TCP EOF 或普通 unregister 返回值不能单独作为撤权证明。

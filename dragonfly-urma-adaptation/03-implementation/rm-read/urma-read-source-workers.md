@@ -71,3 +71,16 @@ C shim 的 `segment_count`、`read_token_id_refs` 和新增 `source_worker_refs`
 真机先运行 `read_register_probe --file <file> --remap --threads 1,2,4,8`，记录目标栈及注册 API 重叠/吞吐。该探针没有远端 READ，不能证明完整生命周期。随后产品对照 `sourceWorkers=0/1/2/4`：同文件、Piece/CC、预算、拓扑、绑核和预热；同时报告 source queue/register/unregister、owner post/CQE 观测、首片延迟、完整下载、CRC/fallback 和 retained owners。覆盖 source 注册与已有 READ 并行、取消、断连、worker 失败和 shutdown。
 
 没有真机并发、撤权或性能数据；并发数不会自动换成同比例吞吐收益。注册驱动即使内部串行，offload 是否改善 owner 响应也需通过上述对照衡量。
+
+## 2026-10-10：提交后 review 修复（修复提交 `c9326af`）
+
+基于 `4b9ad80` 修复两项 P2：
+
+- 完成队列处理前先快照已经退出的 worker，再排空真实完成消息，仅把快照内仍缺少结果的任务判为 lost。快照后才退出的线程下一轮处理，避免丢失准确的清理凭证而永久保留预算。
+- Fabric owner 新增无人接收 source 的身份记录；内部清理使用 `OrphanCleanup` 完成事件，不再丢弃 oneshot 清理结果。确定注册成功且回复发送失败的 source 可自动清理，最多三次尝试，失败后分别退避 100/500 ms；匹配退休凭证才删除记录和释放预算。
+- 注册不确定、worker 丢失或派发不可用时保留身份与资源；不确定注册不能仅因回复丢失获得 rollback/revoke proof。重试耗尽后停止自动推进，避免 owner 永久空转，并记录 source identity、worker 与错误。
+- 待重试及在途内部清理纳入 `source_work_pending()`；没有新请求时 owner 继续推进，shutdown 也在既有约 5 秒预算内处理，随后才停止 worker。未证明撤权的资源仍保留。
+
+新增四个离线回归用例：退出快照与完成消息交错、清理首次失败后成功并归还预算、重试耗尽/不确定/worker lost 的身份保留，以及 stop 后内部清理完成消息仍可处理。Storage 全库 **338 passed、0 failed、1 ignored**；Client 启用/禁用 URMA 编译及格式/diff 检查通过。临时输出 `/tmp/source-worker-fix-full-tests.log`、`/tmp/source-worker-fix-client-check.log`、`/tmp/source-worker-fix-default-check.log`。
+
+本次修复覆盖回复发送明确失败的取消路径。oneshot 发送成功后、接收者消费结果前取消的交接窗口尚未引入确认机制；真实 provider 并发与撤权契约仍需真机验证。
