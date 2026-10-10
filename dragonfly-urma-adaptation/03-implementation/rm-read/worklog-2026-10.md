@@ -102,3 +102,10 @@
 - 本轮未访问真机；离线通过不证明 provider 并发、stale capability 撤权、性能收益或所有三类 Piece 的跨节点 fallback 故障门禁。
 - oneshot 发送成功后消费前取消的交接窗口继续未闭环；source 注册、撤权不确定与 shutdown 超时继续保留身份和 native backing。没有引入 Region Cache 或 Storage GC 集成。
 - B7 工具仍保留历史 SEND/RECV 分支实验配置，本轮未改工具仓库。运行本清理分支时应以 `urma.read` 预算和 maxOutstandingPerPeer 为实际旋钮；旧 postListSize/pipelineDepth/maxInflightChunks 只会生成弃用警告。历史 `--features urma-test-failpoints` 命令须留在原实验分支，本分支使用 `--features urma`；不能将历史 SEND transport-only profile 当作本分支 READ 性能证据。
+
+## 2026-10-10：清理提交后的 RM READ 整体 Review
+
+- 代码清理提交 `dba17f4`；清理说明/状态/台账提交 `f23198b`，均未 push。
+- 复核产品入口、fallback、Parent/Child 生命周期、worker、pool、native 和 shutdown，记录 4 项问题：P1 destination close 失败丢失 handle/预算提前退休，P1 Child 握手/Offer/Done 无 deadline；P2 Parent 撤权失败未登记 retained source，P2 取消后的 source/lease 结果交接缺口。均已确认存在于 `c9326af` 基线，未确认本次清理新增回归。
+- 通过临时失败注入复现 destination lease close 返回 Err 后普通 reap 仍错误返回 `Ok(true)`；日志 `/tmp/urma-review-lease-close.log`，临时测试代码已还原。其余项依据静态控制流，不要求先拿到真机才能修复。
+- 本轮只 review，没有修改生产代码；细节和修复顺序见 [整体代码 Review](./urma-rm-read-only-code-review.md)。

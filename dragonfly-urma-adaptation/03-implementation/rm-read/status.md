@@ -58,3 +58,7 @@ READ-only 清理已完成，下一步审查该独立分支并开展目标栈的 
 | 196/198 file-backed 探针 | 196 的 32×32 MiB 与 1×1 GiB 注册约 45.46/46.24 ms；198 约有 17.7 ms/次固定等待。两者栈与 backing 条件不同，不支持 task 级 Segment 决策。 |
 
 完整 run、样本、限制和后续勘误见[历史 Provider 台账](../../04-performance/history/real-provider-performance-ledger.md)；此表只作状态摘要。
+
+## 2026-10-10：清理后整体 Review
+
+清理代码 `dba17f4`、实施文档 `f23198b` 已提交，未 push。整体审查发现 4 项基线已有缺口（2 P1、2 P2），涉及 destination 关闭失败的 handle 保留、Child 全流程 deadline、Parent 撤权失败登记、取消后的资源结果交接。destination lease 问题已离线失败注入复现并还原临时测试；本轮未修改生产代码。问题说明及修复顺序见 [整体代码 Review](./urma-rm-read-only-code-review.md)。
