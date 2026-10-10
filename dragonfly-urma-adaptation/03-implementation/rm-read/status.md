@@ -27,6 +27,10 @@
 
 基于 `4b9ad80` 的修复已提交为 `c9326af`：完成消息处理前快照退出 worker；owner 跟踪无人接收 source，内部清理最多尝试三次，失败退避 100/500 ms；不确定注册或 worker 丢失保留身份、资源和预算。内部清理纳入 owner/shutdown 推进条件。离线 Storage **338 passed、1 ignored**，Client 启用/禁用 URMA 编译及格式/diff 检查通过。回复发送成功后消费前取消的交接窗口仍待处理，没有真机并发/撤权证据。
 
+### RM READ-only 清理
+
+在独立分支 `urma-rm-read-only-cleanup`（基于 `c9326af`）完成生产 READ-only 收敛，清理代码已提交 `dba17f4`，配套文档随本轮提交。删除旧 SEND/RECV session/窗口池/credit、Storage stream、Fabric/CQE 路由及原生 post/list ABI；v4 TCP discovery、v5 READ、source worker、destination pool、生命周期/撤权保留和 TCP fallback 保持。旧 TX/RX/pipeline/post 参数作为弃用项接受并警告，无 READ 配置时禁用 URMA bulk。离线 Storage **227 passed、1 ignored**，Client URMA 策略 **8 passed**，配置 **5 passed**，C shim **12 组通过**，Client 两种构建无 warning，格式/diff 通过。实施详情、B7 历史配置迁移与未验证边界见 [清理说明](./urma-rm-read-only-cleanup-review.md)。
+
 ## 未完成项
 
 - 失败、撤权竞态和不同部署栈组合的完整门禁尚未完成；控制超时、TCP EOF 或普通 unregister 返回值不能单独作为撤权证明。
@@ -39,7 +43,7 @@
 
 ## 下一步
 
-候选分支先完成 Region 的非零偏移、多 Child、撤权/GC/shutdown 真机验证，再对照 `regionPieces=1/4/8/16`；以下为基线尚待完成的工作。
+READ-only 清理已完成，下一步审查该独立分支并开展目标栈的 READ 并发/生命周期验证；Region 分支保留为实验参考。以下为基线尚待完成的工作。
 
 1. 在目标栈核对模块与 liburma 构建，完成 198 Parent 的 exact-Piece file-backed 与 anonymous staging 对照；保持独立 token/generation 和撤权边界。
 2. 用已有低频字段拆分 READ owner 查询/post/轮询、source register/offer、READ、Storage pwrite/CRC/writeback/回收，再选择优化点。

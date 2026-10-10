@@ -61,3 +61,44 @@
 - 内部清理及重试计入 owner/shutdown 推进条件，不增加 Storage GC 或 Piece 协议耦合。
 - 新增四项回归；Storage 338 passed、1 ignored，Client 启用/禁用 URMA 编译与格式/diff 检查通过。无真机结果。
 - 发送成功后接收者消费前取消的交接窗口尚待单独设计；详见 [source 工作线程池原型](./urma-read-source-workers.md)。
+
+## 2026-10-10：提交 worker 修复，评估 RM READ-only 清理
+
+- 用户要求先提交修复，再过一遍 URMA 相关代码并评估清理；代码已提交 `c9326af`，配套文档提交 `e775562`，未 push。
+- 本轮仅进行静态调用链/模块盘点，代码保持已提交状态；评估文档尚未提交。
+- 当前仍有双模式产品入口及 SEND/RECV session、窗口池、RX credit、旧 Storage stream 路径。建议按产品入口/配置 → 旧 session/Storage → Fabric/runtime/CQE → native ABI/维护面分四批清理，在独立分支实施。
+- READ 使用的 mmap/reader source、destination pool、READ WR credit、target/import refs、Jetty/JFR/JFC、endpoint flush、独立撤权证明和失败保留不能按旧路径一并删除。v4 TCP discovery 与 v5 READ lane 分开保留契约。
+- 查到 READ 仍受旧 TX/RX 预算验证约束，注册量 accessor/指标仍来自未创建的旧窗口池配置；列入首批语义收敛。
+- 完整模块/外围/API 清单、配置迁移、测试和真机边界见 [RM READ-only 清理评估](./urma-rm-read-only-cleanup-review.md)。本轮没有新增测试或性能结论，沿用修复提交的 338 passed、1 ignored 验证基线。
+
+## 2026-10-10：RM READ-only 清理实施完成
+
+- 从 `c9326af` 建立独立分支 `urma-rm-read-only-cleanup`；清理代码已提交 `dba17f4`，配套文档随本轮提交，未 push。源工作线程池基线保留供比较。
+- 生产 bulk 仅走 RM READ：三类 Piece 共用 READ lease 消费；无 READ 配置、Parent 无 READ advertisement 或传输失败走原 TCP fallback，保持 Piece claim 与整段覆盖语义。
+- TCP discovery 从旧 `client/urma.rs` 拆到 `client/urma_discovery.rs`。DFUR v4 discovery/Error/Capability 编码保持，旧 advertisement 没有 read_port 时仍识别为无 READ；bulk listener 仅接受 v5 READ。v4 SEND/RECV lane frame 被拒绝。
+- 删除旧 client/session/control/credit/buffer/target/transfer、Storage registered-window stream API、SEND server、Fabric 窗口命令和 RX admission、completion 的 SEND/RX ownership 表、lane 的 SEND/RECV WR/token/credit，以及 C/Rust SEND/RECV post/list ABI。共享 framing 中零引用的 Piece/window DTO 同步删除；独立未接入生产的 `read.rs` 原型删除，生产 READ protocol/Child owner 保留。
+- Runtime 必须带 ReadRuntimeConfig；READ entry 预算保持 64 KiB 会计粒度，解除对旧窗口 pool/slot 的依赖。保留 sourceWorkers=0 同步基线及 1–16 worker 模式、destination pool、预算、target/import 引用、CQE 原生身份、整批 CQE 排空、endpoint flush 与 shutdown 保留。
+- `maxRegisteredBytes`、`txRegisteredBytes`、`maxInflightChunks`、`postListSize`、`pipelineDepth`、`peerGuaranteedRxCredits` 作为弃用配置接受并在 adapter 启动时警告，数值不参与 READ 启动验证或资源分配。READ 配置不缺省开启，providerRevocationValidated 不自动置真；门禁为 false 不发布 Parent，但 Child 可使用 READ。
+- 删除只服务旧窗口池的指标、transport-only stream failpoint 与 `urma-test-failpoints` feature；去掉人工模块级 dead_code 屏蔽与过期 gated 注释，测试辅助接口明确 cfg(test)。Parent READ 从未消费的 upload limiter 参数一并移除，不改变基线 READ 限速行为。
+- 原生 Jetty/JFR、recv JFC 仍保留；READ 继续通过 `urma_post_jetty_send_wr` 提交 READ opcode。未改变原生 endpoint 深度、线程模型、硬件撤权证明或共享 token 实现。
+- 离线 C shim 基线在 source release 释放 token 的旧断言处同样失败。修正测试为 runtime 共享 token 生命周期，增加两个 source 共用 token、引用未清时禁止 runtime close、token free 失败保持 runtime/context 并可重试的测试；12 组通过。实现的共享 token 行为没有修改。
+
+### 最终验证
+
+| 检查 | 结果 |
+|---|---|
+| Storage：`cargo test -p dragonfly-client-storage --features urma --offline --lib` | **227 passed、1 ignored**；ignored 为真机 memory-to-memory harness |
+| Client：`cargo test -p dragonfly-client --features urma --offline --lib resource::piece_downloader::urma::tests` | **8 passed**，覆盖退避、BUSY、恢复与 per-parent 初始化 |
+| Config：`cargo test -p dragonfly-client-config --offline urma_config_tests` | **5 passed**，包含弃用参数不再阻塞或隐式开启 READ |
+| Client 启用/禁用 URMA 的 offline cargo check | 两种构建通过，无 warning |
+| C shim：实际 shim + provider doubles | **12 组通过**，无需打开设备 |
+| `cargo fmt --all --check` / `git diff --check` | 通过 |
+| 旧 stream/window/credit/post ABI、旧指标/failpoint 引用检查 | 产品仓库零引用 |
+
+测试数量下降来自删除旧 SEND/RECV 和 detached READ 原型用例；READ owner/worker/orphan/lease/pool/protocol、Storage CRC/partial-write 与 TCP 控制面仍运行。增加旧 v4 advertisement 的 no-READ fallback、v4 legacy lane 拒绝和共享 Fabric 的 READ budget/worker 配置不一致拒绝检查，保留并补全 flush native identity/armed/完成关闭门禁测试。
+
+### 后续边界与迁移
+
+- 本轮未访问真机；离线通过不证明 provider 并发、stale capability 撤权、性能收益或所有三类 Piece 的跨节点 fallback 故障门禁。
+- oneshot 发送成功后消费前取消的交接窗口继续未闭环；source 注册、撤权不确定与 shutdown 超时继续保留身份和 native backing。没有引入 Region Cache 或 Storage GC 集成。
+- B7 工具仍保留历史 SEND/RECV 分支实验配置，本轮未改工具仓库。运行本清理分支时应以 `urma.read` 预算和 maxOutstandingPerPeer 为实际旋钮；旧 postListSize/pipelineDepth/maxInflightChunks 只会生成弃用警告。历史 `--features urma-test-failpoints` 命令须留在原实验分支，本分支使用 `--features urma`；不能将历史 SEND transport-only profile 当作本分支 READ 性能证据。
