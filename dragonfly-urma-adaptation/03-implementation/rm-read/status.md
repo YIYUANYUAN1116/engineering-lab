@@ -1,6 +1,6 @@
 # RM READ 实现状态
 
-更新：2026-09-28。本页只记录当前判断。协议与权限边界以[RM READ 设计主文档](../../02-architecture/dragonfly-urma-rm-read-design-and-roadmap.md)为准；既有实验数据与口径见[历史 Provider 台账](../../04-performance/history/real-provider-performance-ledger.md)为准；逐批实现、命令和历史勘误见[9 月工作日志](./worklog-2026-09.md)。
+更新：2026-10-10。本页只记录当前判断。基线协议与权限边界见[RM READ 设计主文档](../../02-architecture/dragonfly-urma-rm-read-design-and-roadmap.md)，候选分支的 task 级授权与 Region 生命周期见 [Piece Region 原型](./urma-read-piece-region.md)；既有实验数据与口径见[历史 Provider 台账](../../04-performance/history/real-provider-performance-ledger.md)为准；逐批实现、命令和历史勘误见[9 月工作日志](./worklog-2026-09.md)与 [10 月实现台账](./worklog-2026-10.md)。
 
 ## 已完成项
 
@@ -9,6 +9,13 @@
 - Parent 对每 Piece 导出独立 Segment/token；page-aligned Storage 映射可直接注册，并持有映射直至安全撤权。异常路径保留 owner 和预算。
 - 32 MiB Piece 默认一条 32 MiB READ WR；owner 命令支持批量提交同一 Piece 的多条 WR，native shim 仍逐条 post，CQE 逐 WR 确认。
 - 双机 CTP 正常路径已完成 CRC、写入和内容校验，128/128 Piece 成功，fallback 0。
+
+## Piece Region 候选分支
+
+- `urma-read-piece-region` / `c9a7411` 已实现按需连续 Piece Region、注册缓存、跨 Child 共享租约、预算/LRU 与 Storage GC 协调，基于观测提交 `90660ca`。
+- 接受同 task 的读取授权；硬件能力覆盖整个 Region。此前暂停多 Piece 注册的 exact-Piece 决策仍描述基线，候选分支采用此新授权前提。
+- 默认 `regionPieces: 1`；2–64 启用，DFUR READ v6 要求两端同时升级。未加入线程池和 Child import 缓存。
+- 离线 Storage 342 passed、1 ignored，配置测试与两种 feature 编译通过；硬件正确性、撤权竞态和性能收益尚未验证。详见 [原型说明](./urma-read-piece-region.md)与 [10 月台账](./worklog-2026-10.md)。
 
 ## 未完成项
 
@@ -21,6 +28,8 @@
 - 目标部署的内核、uburma/ubcore、liburma 构建及 source backing 行为尚需确定。196 与 198 的 file-backed 注册表现不同，198 作为 Parent 的产品路径和同会话 file/anon 对照尚未闭环，因此尚不能确定跨栈默认 source backing。
 
 ## 下一步
+
+候选分支先完成 Region 的非零偏移、多 Child、撤权/GC/shutdown 真机验证，再对照 `regionPieces=1/4/8/16`；以下为基线尚待完成的工作。
 
 1. 在目标栈核对模块与 liburma 构建，完成 198 Parent 的 exact-Piece file-backed 与 anonymous staging 对照；保持独立 token/generation 和撤权边界。
 2. 用已有低频字段拆分 READ owner 查询/post/轮询、source register/offer、READ、Storage pwrite/CRC/writeback/回收，再选择优化点。

@@ -1,6 +1,6 @@
 # Dragonfly URMA 适配文档
 
-更新时间：2026-09-28。本目录把源码背景、当前架构、实现状态、真实 Provider 数据与历史材料分开。引用技术结论时先核对模式（RC SEND/RECV、RM SEND/RECV、RM READ）、分支、日期、拓扑和实验条件。
+更新时间：2026-10-10。本目录把源码背景、当前架构、实现状态、真实 Provider 数据与历史材料分开。引用技术结论时先核对模式（RC SEND/RECV、RM SEND/RECV、RM READ）、分支、日期、拓扑和实验条件。
 
 ## 当前状态
 
@@ -18,7 +18,7 @@
 |---|---|---|
 | [01-background](./01-background/) | Dragonfly RDMA、URMA 源码研究与设计依据 | [源码阅读与映射](./01-background/dragonfly-rdma-source-reading-and-urma-design-notes.md)、[RDMA/URMA 路径对照](./01-background/rdma-urma-upload-download-path-comparison.md)、[Buffer 分析](./01-background/buffer-analysis.md)、[RDMA P2P 参考](./01-background/rdma-p2p.md) |
 | [02-architecture](./02-architecture/) | 当前有效的设计 | [RC/RM 架构主文档](./02-architecture/Dragonfly-URMA-RC-RM-technical-solution-discussion-2026-09-10.md)、[RM READ 设计主文档](./02-architecture/dragonfly-urma-rm-read-design-and-roadmap.md) |
-| [03-implementation](./03-implementation/) | 实现状态与逐批记录 | [RM READ status](./03-implementation/rm-read/status.md)、[9 月 worklog](./03-implementation/rm-read/worklog-2026-09.md)、[RC Phase B 实施记录](./03-implementation/phase-b-performance-data-path.md)、[RM READ probe 实现](./03-implementation/rm-read/urma-transport-lab-rm-read-probe-implementation.md) |
+| [03-implementation](./03-implementation/) | 实现状态与逐批记录 | [RM READ status](./03-implementation/rm-read/status.md)、[9 月 worklog](./03-implementation/rm-read/worklog-2026-09.md)、[10 月实现台账](./03-implementation/rm-read/worklog-2026-10.md)、[Piece Region 原型](./03-implementation/rm-read/urma-read-piece-region.md)、[RC Phase B 实施记录](./03-implementation/phase-b-performance-data-path.md)、[RM READ probe 实现](./03-implementation/rm-read/urma-transport-lab-rm-read-probe-implementation.md) |
 | [04-performance](./04-performance/README.md) | 环境文档、RC/RM/READ 模式数据、对比与历史资料 | [RC SEND/RECV](./04-performance/rc-sendrecv.md)、[RM SEND/RECV](./04-performance/rm-sendrecv.md)、[RM READ](./04-performance/rm-read.md)；旧数据见 [history](./04-performance/history/) |
 | [99-archive](./99-archive/README.md) | 被后续方案覆盖的阶段文档、独立性能汇报与旧台账 | 每篇顶部指向覆盖它的当前文档；技术正文保留。 |
 

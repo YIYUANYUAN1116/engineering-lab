@@ -1,6 +1,8 @@
 # Dragonfly URMA RM + READ 整体方案与后续工作
 
-更新时间：2026-09-11。
+更新时间：2026-09-11（基线正文）；2026-10-10 补充候选分支说明。
+
+> `urma-read-piece-region`（`c9a7411`）按用户接受的同 task 读取授权实现按需多 Piece Region，硬件 token 可读取整个 Region；Piece 仍作为调度与校验单位。该候选分支的 DFUR READ v6、共享租约、预算、撤权与 GC 生命周期以 [Piece Region 原型说明](../03-implementation/rm-read/urma-read-piece-region.md)为准，实施与离线验证见 [10 月台账](../03-implementation/rm-read/worklog-2026-10.md)。下文的 exact-Piece Segment/独立撤权描述适用于原基线；Region 尚未完成真机验证，默认仍为单 Piece。
 
 ## 0. 文档目的
 
