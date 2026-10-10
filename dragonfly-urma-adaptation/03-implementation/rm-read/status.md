@@ -66,3 +66,7 @@ READ-only 清理已完成，下一步审查该独立分支并开展目标栈的 
 ## 2026-10-10：整体 Review 四项修复完成（`7613714`）
 
 R1–R4 已修复：关闭失败保留 handle/预算，资源结果和 transfer 取消有 guard，Parent source 注册即登记并保留撤权重试，lane/Piece 正常流程共用绝对 deadline，Parent 发布前失败主动终结 lane。未引入 Region/Storage GC 依赖。Storage **234 passed、1 ignored**，最终 URMA 复核 **123 passed、1 ignored**，Client 策略 **8 passed**，两种 Client 构建及 fmt/diff 通过。修复代码已提交 `7613714`，配套文档随本轮提交，未 push；未访问真机。详见 [生命周期修复](./urma-rm-read-lifecycle-fixes.md)。
+
+## 2026-10-10：URMA 文件与职责结构 Review
+
+代码 `7613714`、生命周期文档 `25b25ca` 已提交，未 push。完成 URMA 与 client/server 接入结构审查：第一批明确 registry/table 命名，拆 Parent/Child transfer、wire/state 与 handshake/lane、destination policy/native，并提取 source/Child 共用 cleanup retry 调度；第二批考虑 ParentSourceTracker、Fabric owner loop 与 Runtime 编排。保留预算唯一性、native 线程归属、授权证明及 Storage 消费边界；本轮没有结构改码或重复完整测试。完整命名对照与分批建议见 [文件与代码结构 Review](./urma-rm-read-structure-review.md)。

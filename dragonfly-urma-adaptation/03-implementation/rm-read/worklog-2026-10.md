@@ -116,3 +116,10 @@
 - cleanup batch 取消恢复未释放 source，shutdown 继续处理生命周期命令，精确 owner generation 完成退休后可重复 cleanup。sourceWorkers=0 和 worker 模式共用交接处理；不确定 source 和 Storage 消费中的 lease 继续 fail closed。未侵入 Storage GC/引入 Region。
 - 新增 7 个回归测试；Storage 完整套件 234 passed、1 ignored，最后修改后 URMA 用例复核 123 passed、1 ignored；Client 策略 8 passed，两种构建无 warning，fmt/diff 通过。首次受限运行的 TCP bind 失败已通过允许本地监听的重跑解决。
 - 修复代码已提交 `7613714`，配套文档随本轮提交，未 push；修复设计、验证和真机边界见 [生命周期修复](./urma-rm-read-lifecycle-fixes.md)。
+
+## 2026-10-10：提交生命周期修复并 Review 文件结构
+
+- 修复代码提交 `7613714`，实施文档提交 `25b25ca`，均未 push。
+- 审查 URMA 全部 Rust 模块、native shim 职责和 Storage client/server/downloader 接入。识别 owner 单复数与 session/transfer 命名歧义、wire/FSM/dispatcher 混合、destination policy/native 混合，以及 source 文件内共用 Child orphan retry 的位置问题。
+- 建议第一批命名/helper 和明确职责拆分，第二批收敛 Parent source tracker、Fabric owner loop 与 Runtime 编排；共用 retry 调度不等于统一授权证明，Storage 消费中的 lease 不能进入自动回收。
+- 本轮只新增结构评估与状态/台账，没有修改生产代码，没有重复完整测试。全文件命名表、证据与实施顺序见 [结构 Review](./urma-rm-read-structure-review.md)。
