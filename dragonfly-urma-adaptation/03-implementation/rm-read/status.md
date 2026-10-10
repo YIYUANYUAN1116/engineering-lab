@@ -17,6 +17,12 @@
 - 默认 `regionPieces: 1`；2–64 启用，DFUR READ v6 要求两端同时升级。未加入线程池和 Child import 缓存。
 - 离线 Storage 342 passed、1 ignored，配置测试与两种 feature 编译通过；硬件正确性、撤权竞态和性能收益尚未验证。详见 [原型说明](./urma-read-piece-region.md)与 [10 月台账](./worklog-2026-10.md)。
 
+## source 并发候选分支
+
+- `urma-read-source-workers` 从 `90660ca` 实现有界 source 工作线程池，注册与清理移出 owner，READ post/poll 仍由原 owner 执行。实现提交 `4b9ad80`。
+- 继续单 Piece 能力和 DFUR v5；默认 `sourceWorkers: 0`，显式开启前须确认部署 provider 的并发契约。
+- 该路线优先于继续扩大 Region/GC 集成；设计与验证边界见 [source 工作线程池原型](./urma-read-source-workers.md)及 [10 月台账](./worklog-2026-10.md)。
+
 ## 未完成项
 
 - 失败、撤权竞态和不同部署栈组合的完整门禁尚未完成；控制超时、TCP EOF 或普通 unregister 返回值不能单独作为撤权证明。

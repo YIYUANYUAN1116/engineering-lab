@@ -41,3 +41,14 @@
 1. 真机验证 v6 两端、非零偏移 READ、多个 Child 共享、取消/断连、淘汰撤权、GC 和 shutdown。强制 abort 的活跃 lease 仍可能保留资源到进程退出。
 2. 同一环境/workload 对照 `regionPieces=1/4/8/16`，分别采集冷下载、重复读取、随机读取、首片延迟、注册次数/耗时、命中率、注册字节峰值与完整下载吞吐。
 3. 按 [性能文档约定](../../04-performance/README.md)先建立环境快照，再登记 [RM READ 模式页](../../04-performance/rm-read.md)。不将本次离线实现登记为真机性能结果。
+
+## 2026-10-10：从基线实现 source 工作线程池
+
+- 用户在 Region 生命周期审查后优先选择较少侵入 Dragonfly 的并发方案。
+- 新分支 `urma-read-source-workers`，基于 `90660ca`，实现提交 `4b9ad80`；没有合入 `c9a7411` 的 Region/GC 改动。
+- Parent source 注册、导出、unregister/release 转到所属 worker，owner 保留预算、peer 生命周期和 READ post/poll；默认 `sourceWorkers: 0`，1–16 显式开启。
+- native source 留在 worker，使用受限 context 存活引用和原子计数；不把整个 Runtime 声明为 Send/Sync。
+- 加入排队预算、晚到注册结果、丢失回复、重复清理、worker 退出与有界 shutdown 的处理；Fabric 出错后禁止晚到 source 重新发布。
+- 详细设计、配置、观测字段、基线仍需验证的撤权前提及真机对照见 [source 工作线程池原型](./urma-read-source-workers.md)。本条是离线实现记录，没有真机 run/吞吐结论。
+
+- 本次离线验证：Storage 334 passed、1 ignored；配置 1 passed；Client 启用/禁用 URMA 编译及格式/diff 检查通过。
