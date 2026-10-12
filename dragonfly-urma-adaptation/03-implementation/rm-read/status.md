@@ -1,6 +1,6 @@
 # RM READ 实现状态
 
-更新：2026-10-10。本页只记录当前判断。基线协议与权限边界见[RM READ 设计主文档](../../02-architecture/dragonfly-urma-rm-read-design-and-roadmap.md)，候选分支的 task 级授权与 Region 生命周期见 [Piece Region 原型](./urma-read-piece-region.md)；既有实验数据与口径见[历史 Provider 台账](../../04-performance/history/real-provider-performance-ledger.md)为准；逐批实现、命令和历史勘误见[9 月工作日志](./worklog-2026-09.md)与 [10 月实现台账](./worklog-2026-10.md)。
+更新：2026-10-12。本页只记录当前判断。基线协议与权限边界见[RM READ 设计主文档](../../02-architecture/dragonfly-urma-rm-read-design-and-roadmap.md)，候选分支的 task 级授权与 Region 生命周期见 [Piece Region 原型](./urma-read-piece-region.md)；既有实验数据与口径见[历史 Provider 台账](../../04-performance/history/real-provider-performance-ledger.md)为准；逐批实现、命令和历史勘误见[9 月工作日志](./worklog-2026-09.md)与 [10 月实现台账](./worklog-2026-10.md)。
 
 ## 已完成项
 
@@ -74,3 +74,11 @@ R1–R4 已修复：关闭失败保留 handle/预算，资源结果和 transfer 
 ## 2026-10-10：最小范围结构整理完成（`442a057`）
 
 按用户限定范围，仅重命名 `read_registry`、`read_table`、`destination_pool`、`wr_admission`，将单 Piece session 拆成 `read_transfer/child.rs` / `parent.rs`，类型改为 ChildTransfer / ParentTransfer。其它结构建议暂不执行；原持久 lane、真机 harness 路径、协议/生命周期/日志行为保持。Storage 234 passed、1 ignored，Client 策略 8 passed，两种 Client 构建、最终 Storage test 编译与 fmt/diff 通过。代码已提交 `442a057`，配套文档随本轮提交，未 push。具体边界见 [结构 Review 实施记录](./urma-rm-read-structure-review.md#6-2026-10-10按用户限定范围实施最小整理)。
+
+## 2026-10-10：READ 模块目录归组试作（用户已回滚，暂不执行）
+
+此段记录历史试作：基于 `442a057`，曾按确认布局将 RM READ 资源/协议/控制/transfer 归入 `urma/read/`，root 保留 Fabric/Runtime/CQE/native lane/discovery，资源交接改名 resource_handoff；FFI READ 改用目录 mod.rs。harness 搬入 transfer，新完整路径及双进程自启动入口同步。搬移文件实现比对一致，Storage 234 passed、1 ignored，Client 策略 8 passed，两种构建无 warning，fmt/diff 通过。该搬移未提交，用户于 2026-10-12 确认已回滚、暂不改目录；当前保留平铺布局及原 harness 入口。未访问真机；历史目录和边界见 [结构 Review](./urma-rm-read-structure-review.md)。
+
+## 2026-10-12：按实际工作区复核过时注释
+
+注释复核基于 `442a057`，上轮未提交的 read 目录搬移已由用户回滚、暂不执行；本轮仅按实际代码修正 pool/owner 预算、Source shared token、Rejected rollback、Storage lease 返回值与 retained cleanup 等待语义的注释。10 个文件非注释 token 不变，fmt/diff 通过；未重复运行测试；注释修正已提交 `a324d2c`，配套文档随本轮提交，未 push。见 [结构 Review 注释复核](./urma-rm-read-structure-review.md)。

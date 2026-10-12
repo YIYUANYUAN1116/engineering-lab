@@ -180,3 +180,66 @@ client/server/harness 改为直接引用相应端；单 Piece 局部变量改名
 验证：Storage **234 passed、1 ignored**；Client URMA fallback/cache **8 passed**；Client 启用/禁用 URMA 的 offline check 均通过，无 warning；最后局部变量改名后 Storage 全部 lib tests 再编译通过；fmt/diff 检查通过。逐段 token 比对确认 Parent/Child 生命周期、deadline、descriptor 转换和 driver 除类型名、注释与位置外一致，原有测试/helpers 共 12 项全部保留。未运行 ignored 真机 harness。
 
 日志：`/tmp/urma-structure-storage.log`、`/tmp/urma-structure-storage-build.log`、`/tmp/urma-structure-client-tests.log`、`/tmp/urma-structure-client-check.log`、`/tmp/urma-structure-default-check.log`。运行使用本地 UMDK include 与 build-perftest lib；首次未设置 UMDK 环境的构建在 header 检查退出，设置正确环境后通过；Storage 控制面测试使用本地监听权限。
+
+## 7. 2026-10-10：按确认布局归入 read 目录（历史试作，已回滚）
+
+基于已提交的最小整理 `442a057`，按用户确认布局搬移 RM READ 模块。该目录搬移当时未提交，用户于 2026-10-12 确认已自行回滚、暂不执行。以下目录、入口与验证仅记录历史试作，当前采用 `442a057` 的平铺布局和原 harness 入口。此批未执行进一步职责拆解或清理策略合并。
+
+```text
+urma/
+├── mod.rs
+├── fabric.rs
+├── runtime.rs
+├── completion.rs
+├── lane.rs
+├── rendezvous.rs
+├── error.rs
+├── resource_handoff.rs
+├── read/
+│   ├── mod.rs
+│   ├── registry.rs
+│   ├── table.rs
+│   ├── source.rs
+│   ├── source_workers.rs
+│   ├── destination.rs
+│   ├── destination_pool.rs
+│   ├── wr_admission.rs
+│   ├── protocol.rs
+│   ├── control.rs
+│   └── transfer/
+│       ├── mod.rs
+│       ├── parent.rs
+│       ├── child.rs
+│       └── harness.rs
+└── ffi/
+    ├── mod.rs
+    ├── shim.c
+    ├── shim.h
+    └── read/
+        ├── mod.rs
+        └── source.rs
+```
+
+- `read_registry/read_table/read_source_owner/read_source_workers/read_child_owner/read_protocol/read_control` 分别移为 `read/{registry,table,source,source_workers,destination,protocol,control}`；pool 与 WR admission 同归 `read/`。
+- `read_transfer` 移为 `read/transfer`；继续使用 ChildTransfer/ParentTransfer 表达单 Piece 传输。持久控制连接仍在 control，native owner 仍由 Fabric/Runtime 协调。
+- 通用结果交接/取消 helper `read_handoff.rs` 改为根目录 `resource_handoff.rs`。`ffi/read.rs` 移为 `ffi/read/mod.rs`，逻辑模块路径 `ffi::read` 不变。
+- harness 从根目录移入 transfer，仅在 cfg(test) 注册。新完整入口与双进程自启动的 `EXACT_TEST_NAME` 同步为 `urma::read::transfer::harness::rm_read_memory_to_memory_session`；文件内运行说明同步。工具仓库和本 RM READ 文档没有引用旧完整路径，历史实现记录保留原先时点的文件名。
+- 更新 client/server、Fabric/Runtime、FFI 测试的路径和必要可见性；read 内部资源模块用 pub(super) 供 URMA 范围调用，不扩大到 public API。没有更改类型实现、预算/退休算法、provider 证明、线程归属、Storage 消费阶段、协议、日志字段或 native ABI。
+
+验证：搬移的 14 个原有文件逐个按路径转换与 rustfmt 结果比对一致（允许 harness 完整入口和职责注释更新）；Storage **234 passed、1 ignored**，新 harness 路径已被发现并按预期 ignored；Client URMA fallback/cache **8 passed**；Client 两种 feature 的 offline check 无 warning；fmt/diff 通过。没有运行真机 harness，不重复执行未变化的 C shim tests。
+
+日志：`/tmp/urma-directory-storage.log`、`/tmp/urma-directory-client-tests.log`、`/tmp/urma-directory-client-check.log`、`/tmp/urma-directory-default-check.log`。本地 UMDK include/build-perftest lib 用于编译与离线测试。
+
+## 8. 2026-10-12：注释复核
+
+实际代码工作区为 `442a057`，检查前干净；第 7 节记录的未提交 `urma/read/` 目录搬移已由用户自行回滚，并明确暂不执行。本轮按实际平铺文件和 read_transfer 检查，不恢复目录搬移。
+
+仅修正注释：
+
+- destination pool 留存的是 idle、仍注册的 buffer，不是已关闭 buffer；Child reap/recycle 释放 owner charge 后，注册可能继续由 pool 持有并计入 pool budget。同步 registry、Child、Fabric、Runtime 和 Storage lease 描述。
+- Source release 只释放当前 source 的 shared-token reference；共享 token ID 由 runtime close 释放。同步 Rust safety 注释和 C header，移除 C 注释中没有限定样本的 ~9 ms/Piece 成本断言。
+- SourceRegistration::Rejected 表示依 shim rollback 契约无残留注册，并不保证从未调用注册 API。
+- UrmaReadPieceLease::recycle 返回 ClientResult，失败返回错误，不返回 false；as_slice 允许不可变 CPU 借用，DMA 已退休。修正 ChildResources 旧的“不暴露 CPU buffer”描述及一个残留语句。
+- retained Child cleanup 被调用方 await，使用共享一秒 deadline，不能描述为“不延迟当前传输”。
+
+10 个文件非注释 token 与 `442a057` 完全一致；fmt/diff 检查通过。纯注释改动，没有增加或重复运行回归测试，没有访问真机。注释修正代码已提交 `a324d2c`，配套文档随本轮提交，未 push。

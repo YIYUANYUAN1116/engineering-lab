@@ -130,3 +130,16 @@
 - 第二批 read_session 拆为 read_transfer/child、parent，单 Piece 类型改为 ChildTransfer、ParentTransfer；共用小 helper 在 mod.rs，测试随职责搬移，harness 名称/入口不变。同步 client/server/native 内部路径引用。
 - 没有执行其它结构建议，未改变协议、provider gate、预算、native 线程归属、Storage 消费/回收或日志字段。逐段 token 比对确认核心实现无变化，原有测试/helper 未减少。
 - Storage 234 passed、1 ignored，Client 策略 8 passed，Client 两种 feature check 无 warning，最终 Storage lib tests 编译和 fmt/diff 通过；未访问真机。代码已提交 `442a057`，配套文档随本轮提交，未 push。详见 [结构 Review 实施记录](./urma-rm-read-structure-review.md)。
+
+## 2026-10-10：按确认目录布局归组 RM READ（历史试作，已回滚）
+
+- 基于 `442a057`，将 registry/table/source/source_workers/destination/pool/wr_admission/protocol/control/transfer 统一归入 urma/read；根目录资源结果交接改为 resource_handoff，ffi/read.rs 改为 ffi/read/mod.rs。其它根模块保留，没有进一步职责或语义重构。
+- 移动真机 harness 到 read/transfer，同步完整 test name、自启动 --exact 入口和文件内命令；保留测试函数名及 ignored 门禁。
+- 必要模块路径/可见性调整，14 个搬移文件逐个比对仅路径/注释/入口差异；预算、native 线程归属、授权及 Storage 消费边界不变。
+- Storage 234 passed、1 ignored，Client 策略 8 passed，两种 Client feature check 无 warning，fmt/diff 通过。该目录搬移当时未提交；用户于 2026-10-12 确认已回滚、暂不执行，当前使用原平铺布局及 harness 入口。见 [结构 Review](./urma-rm-read-structure-review.md)。
+
+## 2026-10-12：过时注释复核与修正
+
+- 按实际代码 `442a057` 检查 URMA/FFI/client/server 相关注释；上轮未提交的 read 目录搬移已由用户自行回滚并明确暂不执行，本轮不恢复搬移。
+- 修正 idle registered pool、owner charge 与 pool charge、Source token reference/runtime token 生命周期、Rejected rollback、lease recycle 返回错误/CPU 不可变借用、retained Child await 一秒 deadline 等说明；移除缺少样本范围的固定 token allocation 成本断言。
+- 10 个文件仅注释变化，非注释 token 与 HEAD 一致，fmt/diff 通过；不重复执行纯注释无需的回归。注释修正代码已提交 `a324d2c`，配套文档随本轮提交，未 push。详见 [结构 Review](./urma-rm-read-structure-review.md)。
