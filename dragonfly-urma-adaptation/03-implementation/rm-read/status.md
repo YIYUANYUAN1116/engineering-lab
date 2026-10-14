@@ -1,6 +1,12 @@
 # RM READ 实现状态
 
-更新：2026-10-12。本页只记录当前判断。基线协议与权限边界见[RM READ 设计主文档](../../02-architecture/dragonfly-urma-rm-read-design-and-roadmap.md)，候选分支的 task 级授权与 Region 生命周期见 [Piece Region 原型](./urma-read-piece-region.md)；既有实验数据与口径见[历史 Provider 台账](../../04-performance/history/real-provider-performance-ledger.md)为准；逐批实现、命令和历史勘误见[9 月工作日志](./worklog-2026-09.md)与 [10 月实现台账](./worklog-2026-10.md)。
+更新：2026-10-14。本页只记录当前判断。基线协议与权限边界见[RM READ 设计主文档](../../02-architecture/dragonfly-urma-rm-read-design-and-roadmap.md)，候选分支的 task 级授权与 Region 生命周期见 [Piece Region 原型](./urma-read-piece-region.md)；既有实验数据与口径见[历史 Provider 台账](../../04-performance/history/real-provider-performance-ledger.md)为准；逐批实现、命令和历史勘误见[9 月工作日志](./worklog-2026-09.md)与 [10 月实现台账](./worklog-2026-10.md)。
+
+## 社区 PR 前必须提醒：删除实验日志与数据埋点
+
+**用户约定（2026-10-12）：今后用户提出向社区/上游提交 PR 时，助手必须主动提醒：先删除我们为本次 URMA 适配、性能观测和实验额外加入的日志与数据埋点，再准备社区 PR。**
+
+清理范围包括新增的阶段耗时采集、性能统计字段、实验日志输出，以及仅为这些埋点服务的计时/统计代码；核对 Rust 和 native shim 两侧。此要求针对我们新增的实验观测埋点，Dragonfly 原有正常运行日志和必要错误诊断应按各自用途判断。准备 PR 时必须显式提出这项提醒，不能因埋点已有测试或曾用于性能分析而遗漏。
 
 ## 已完成项
 
@@ -82,3 +88,11 @@ R1–R4 已修复：关闭失败保留 handle/预算，资源结果和 transfer 
 ## 2026-10-12：按实际工作区复核过时注释
 
 注释复核基于 `442a057`，上轮未提交的 read 目录搬移已由用户回滚、暂不执行；本轮仅按实际代码修正 pool/owner 预算、Source shared token、Rejected rollback、Storage lease 返回值与 retained cleanup 等待语义的注释。10 个文件非注释 token 不变，fmt/diff 通过；未重复运行测试；注释修正已提交 `a324d2c`，配套文档随本轮提交，未 push。见 [结构 Review 注释复核](./urma-rm-read-structure-review.md)。
+
+## 2026-10-12：metadata_generation 语义澄清（`5698e5b`）
+
+生产 Child 的 metadata_generation 直接跟随 transfer_id，删除无意义的 +100；该字段目前仅参与 transfer identity 校验，不代表 Storage 元数据版本，也不检测元数据新鲜度。DFUR v5 字段与 Parent 校验逻辑保持。READ protocol 11 passed、control 4 passed，fmt/diff 通过；代码已提交 `5698e5b`，未 push，未访问真机。
+
+## 2026-10-14：增大 RM READ 默认预算（`f4453bf`）
+
+按 8 节点、每台 ≥128 GiB、每任务并发 16 的容量估算，将上一版建议翻倍并落入默认函数：total 32 GiB，source/destination 各 16 GiB，per-peer 各 8 GiB，quarantine 1 GiB。下载并发的代码默认仍为 8，本轮只改预算。配置测试 5 passed、Runtime 测试 5 passed，URMA Client check 和 fmt/diff 通过；未真机验证，未预分配内存。预算代码已提交 `f4453bf`，配套文档随本轮提交，未 push。详细默认值、缺省/显式配置及生命周期范围见 [默认预算调整](./urma-rm-read-budget-defaults.md)。

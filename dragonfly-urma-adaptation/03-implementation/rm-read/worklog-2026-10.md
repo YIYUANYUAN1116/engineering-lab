@@ -143,3 +143,20 @@
 - 按实际代码 `442a057` 检查 URMA/FFI/client/server 相关注释；上轮未提交的 read 目录搬移已由用户自行回滚并明确暂不执行，本轮不恢复搬移。
 - 修正 idle registered pool、owner charge 与 pool charge、Source token reference/runtime token 生命周期、Rejected rollback、lease recycle 返回错误/CPU 不可变借用、retained Child await 一秒 deadline 等说明；移除缺少样本范围的固定 token allocation 成本断言。
 - 10 个文件仅注释变化，非注释 token 与 HEAD 一致，fmt/diff 通过；不重复执行纯注释无需的回归。注释修正代码已提交 `a324d2c`，配套文档随本轮提交，未 push。详见 [结构 Review](./urma-rm-read-structure-review.md)。
+
+## 2026-10-12：记录社区 PR 前的埋点清理提醒
+
+- 用户明确要求：后续提出向社区/上游提交 PR 时，助手必须主动提醒删除我们额外加入的日志与数据埋点。
+- 在 status.md 开头记录此约定及 Rust/native shim 的阶段计时、统计字段、实验日志和辅助采集代码范围；当前仅记录提醒，没有删除埋点或修改代码。
+
+## 2026-10-12：移除 metadata_generation 的测试式偏移
+
+- UrmaReadClient::download_piece 将 metadata_generation 从 u64::from(transfer_id) + 100 改为 u64::from(transfer_id)，并明确注释：当前没有独立元数据版本，该字段跟随 transfer ID，不校验 Storage 元数据新鲜度。
+- 保留 DFUR v5 字段及完整 identity 校验；Parent 仍沿用 Child identity，不要求值与 transfer_id 的算术关系。测试中的任意非零 generation 样本保留，以覆盖协议接受不同非零值。未引入元数据版本状态机、独立计数器或目录搬移。
+- 现有 READ protocol 11 passed、control 4 passed；fmt/diff 通过。日志 /tmp/urma-metadata-generation-tests.log 与 /tmp/urma-metadata-generation-control-tests.log。未访问真机；代码已提交 `5698e5b`，配套文档随本轮提交，未 push。
+
+## 2026-10-14：将默认预算落为 32 GiB
+
+- 用户确认每台 ≥128 GiB，要求按每任务 16 个 Piece 并发估算，并将 16/8/8/4/4 GiB、512 MiB 的建议翻倍。代码原先仍是 16/8/8/4/4/2 MiB，本轮默认改为 total 32 GiB、source/destination 各 16 GiB、per-peer 各 8 GiB、quarantine 1 GiB。
+- 仅改六个默认预算函数，修正 64 KiB 会计粒度注释；在原默认配置测试覆盖 Rust Default/YAML 缺省两条路径。保持 download.concurrentPieceCount=8 与其它传输参数、门禁不变。
+- Config URMA 测试 5 passed，Storage Runtime 测试 5 passed，Client URMA offline check 无 warning，fmt/diff 通过；未真机或满容量验证。预算代码提交 `f4453bf`，此前 metadata_generation 修正单独提交 `5698e5b`；配套文档与此前 PR 提醒随本轮提交，未 push。未跟踪的 AgentEnv 对比文档不纳入本轮提交。见 [默认预算调整](./urma-rm-read-budget-defaults.md)。
