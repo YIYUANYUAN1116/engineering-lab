@@ -96,3 +96,7 @@ R1–R4 已修复：关闭失败保留 handle/预算，资源结果和 transfer 
 ## 2026-10-14：增大 RM READ 默认预算（`f4453bf`）
 
 按 8 节点、每台 ≥128 GiB、每任务并发 16 的容量估算，将上一版建议翻倍并落入默认函数：total 32 GiB，source/destination 各 16 GiB，per-peer 各 8 GiB，quarantine 1 GiB。下载并发的代码默认仍为 8，本轮只改预算。配置测试 5 passed、Runtime 测试 5 passed，URMA Client check 和 fmt/diff 通过；未真机验证，未预分配内存。预算代码已提交 `f4453bf`，配套文档随本轮提交，未 push。详细默认值、缺省/显式配置及生命周期范围见 [默认预算调整](./urma-rm-read-budget-defaults.md)。
+
+## 2026-10-14：默认 READ WR 跟随 Piece/provider（`aedd863`）
+
+maxReadSize 默认从 1 MiB 提到 wire u32 上限，省略字段时按 Piece 剩余长度和两端 provider 上限提交；显式软件上限仍生效。修复 provider 上限仅在 native import 限制、未进入握手/driver 的缺口，Fabric 复制设备 READ 上限，Client/Parent/harness 广告前 clamp。DFUR v5、完整 Piece 注册和预算不变。Config 6 passed、Storage URMA 相关 124 passed/1 ignored、Client 策略 8 passed，URMA Client check、fmt/diff 通过。实现代码已提交 `aedd863`，配套文档随本轮提交，未 push；未真机验证，详见 [自动 READ WR 大小](./urma-rm-read-auto-wr-size.md)。

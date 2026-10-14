@@ -160,3 +160,10 @@
 - 用户确认每台 ≥128 GiB，要求按每任务 16 个 Piece 并发估算，并将 16/8/8/4/4 GiB、512 MiB 的建议翻倍。代码原先仍是 16/8/8/4/4/2 MiB，本轮默认改为 total 32 GiB、source/destination 各 16 GiB、per-peer 各 8 GiB、quarantine 1 GiB。
 - 仅改六个默认预算函数，修正 64 KiB 会计粒度注释；在原默认配置测试覆盖 Rust Default/YAML 缺省两条路径。保持 download.concurrentPieceCount=8 与其它传输参数、门禁不变。
 - Config URMA 测试 5 passed，Storage Runtime 测试 5 passed，Client URMA offline check 无 warning，fmt/diff 通过；未真机或满容量验证。预算代码提交 `f4453bf`，此前 metadata_generation 修正单独提交 `5698e5b`；配套文档与此前 PR 提醒随本轮提交，未 push。未跟踪的 AgentEnv 对比文档不纳入本轮提交。见 [默认预算调整](./urma-rm-read-budget-defaults.md)。
+
+## 2026-10-14：默认整 Piece READ，provider 受限时分块
+
+- maxReadSize 默认改为 u32::MAX B，保留非零和 wire 可表示范围；显式较小配置仍生效。配置层拒绝 0/超过 u32 的容量，不增加 0/auto wire 语义。
+- Runtime provider READ 上限通过 startup probe 复制到 Fabric；Client/Parent/harness 广告前 clamp，现有协商/Offer/driver 统一使用软件和两端 provider 上限。Child 本地校验也使用实际广告上限；无 native handle 跨线程、ABI 或 DFUR v5 变化。
+- 新增离线 driver 用例覆盖 16/32/64/128 MiB、非对称 provider、尾余量和显式配置，验证实际 WR 分块与完成计数。Config 6 passed，URMA 相关 124 passed/1 ignored，Client 策略 8 passed，URMA Client check 无 warning，fmt/diff 通过。
+- 未真机或性能验证；实现代码已提交 `aedd863`，配套文档随本轮提交，未 push。未跟踪的 AgentEnv 对比文档保留。见 [自动 READ WR 大小](./urma-rm-read-auto-wr-size.md)。
