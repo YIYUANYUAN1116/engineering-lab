@@ -167,3 +167,9 @@
 - Runtime provider READ 上限通过 startup probe 复制到 Fabric；Client/Parent/harness 广告前 clamp，现有协商/Offer/driver 统一使用软件和两端 provider 上限。Child 本地校验也使用实际广告上限；无 native handle 跨线程、ABI 或 DFUR v5 变化。
 - 新增离线 driver 用例覆盖 16/32/64/128 MiB、非对称 provider、尾余量和显式配置，验证实际 WR 分块与完成计数。Config 6 passed，URMA 相关 124 passed/1 ignored，Client 策略 8 passed，URMA Client check 无 warning，fmt/diff 通过。
 - 未真机或性能验证；实现代码已提交 `aedd863`，配套文档随本轮提交，未 push。未跟踪的 AgentEnv 对比文档保留。见 [自动 READ WR 大小](./urma-rm-read-auto-wr-size.md)。
+
+## 2026-10-14：补 Storage 排队观测并审查多节点并发
+
+- 用户接受先补观测：新增 digest_blocking_queue_ns / pwrite_blocking_queue_ns，分别从 blocking 提交到 worker 开始；pwrite_admission_ns保持独立，pwrite_calls使用实际helper次数。无新逐WR日志或生命周期变化，B7汇总字段未扩展。
+- 审查1→7/7→1：支持多lane，进程共享owner/endpoint/JFS/CQ、预算和Storage；连接与每lane transfer默认分别受64限制。发现per-peer共享WR默认8，耗尽按Rejected→Piece失败/隔离→fallback处理，不是可等待背压；CC16或分块Piece存在触发条件。仅校正配置注释，未改行为。
+- content_linux 25 passed，Client URMA check无warning，fmt/diff通过；未真机。代码及文档未提交。用户要求社区PR前移除实验埋点仍适用。见 [多节点与Storage观测](./urma-rm-read-multi-peer-review.md)。
