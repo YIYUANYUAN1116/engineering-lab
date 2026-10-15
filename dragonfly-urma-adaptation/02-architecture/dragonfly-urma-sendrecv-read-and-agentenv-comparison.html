@@ -1,0 +1,761 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dragonfly URMA 传输方案与 AgentENV 注册策略对比</title><style>
+*{box-sizing:border-box}body{margin:0;color:#202b3a;background:#f3f5f7;font:17px/1.85 "Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+main{max-width:1240px;margin:32px auto;background:white;padding:54px 66px 72px}h1{font-size:34px;line-height:1.4;margin:0 0 20px;color:#111827}h2{font-size:26px;line-height:1.5;margin:52px 0 20px;scroll-margin-top:20px;color:#111827}h3{font-size:21px;margin:30px 0 14px;color:#111827}p{margin:14px 0}a{color:#1d5fa7;text-decoration:none}a:hover{text-decoration:underline}strong{font-weight:700}table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.65;margin:24px 0}th,td{border:1px solid #d6dde5;padding:12px 14px;vertical-align:top}th{background:#e8eef5;text-align:left;color:#17263a}tbody tr:nth-child(even){background:#fafbfc}code{font-family:"DejaVu Sans Mono",monospace;font-size:.87em;background:#f1f4f7;padding:2px 4px;overflow-wrap:anywhere}pre{white-space:pre-wrap;background:#f5f7fa;padding:18px 22px;line-height:1.8;font-size:15px}pre code{padding:0;background:none}li{margin:9px 0}figure{margin:32px 0;break-inside:avoid}figure svg{display:block;width:100%;height:auto;border:1px solid #e0e6ed}figcaption{font-size:14px;color:#64748b;text-align:center;margin-top:8px}nav{padding:20px 0 26px;margin:20px 0 30px;border-bottom:1px solid #d6dde5;display:flex;flex-wrap:wrap;gap:8px 24px;font-size:15px}nav strong{flex-basis:100%}.toolbar{display:flex;justify-content:space-between;font-size:14px;color:#64748b;margin-bottom:26px}.toolbar button{border:1px solid #c9d4e0;border-radius:4px;background:white;padding:6px 12px;cursor:pointer}footer{font-size:13px;color:#64748b;margin-top:40px}
+@media(max-width:800px){main{margin:0;padding:28px 20px}h1{font-size:27px}table{font-size:13px}td,th{padding:7px}figure{overflow:auto}figure svg{min-width:800px}body{font-size:16px}}
+@media print{@page{size:A4 landscape;margin:15mm}body{background:white;font-size:11pt;line-height:1.65}main{margin:0;padding:0;max-width:none}h1{font-size:24pt}h2{font-size:18pt;break-after:avoid}h3{font-size:14pt;break-after:avoid}table{font-size:9pt}thead{display:table-header-group}tr{break-inside:avoid}figure svg{max-height:163mm}figure{break-inside:avoid}nav,.toolbar button{display:none}pre{font-size:10pt}a{color:inherit}footer{display:none}}
+</style></head><body><main><div class="toolbar"><span>架构评审材料 · 2026-10-15 · 固定提交代码对比</span><button onclick="window.print()">打印或另存 PDF</button></div><h1>Dragonfly URMA 传输方案与 AgentENV 注册策略对比</h1>
+<p>面向架构评审与方案决策 · 2026 年 10 月 15 日</p><nav aria-label="目录"><strong>目录</strong><a href="#section-1">1 先看结论</a><a href="#section-2">2 代码基准和阅读方式</a><a href="#section-3">3 Dragonfly SEND/RECV 与 READ 的实际差异</a><a href="#section-4">4 READ 为什么没有直接采用长期 source pool</a><a href="#section-5">5 AgentENV READ 与 Dragonfly READ 的差异</a><a href="#section-6">6 单 piece 与 region 及整文件注册的取舍</a><a href="#section-7">7 Dragonfly 改成 AgentENV 式方案需要解决什么</a><a href="#section-8">8 方案选择和实施顺序</a><a href="#section-9">9 已有 Region 候选方案的定位</a><a href="#section-10">附录 代码证据与复核入口</a></nav>
+<h2 id="section-1">1 先看结论</h2>
+<p><strong>SEND/RECV 与 READ 改变的是数据搬运的发起方和资源回收依据；单 piece、region、整文件改变的是远端授权与注册缓存的范围和寿命。这是两组独立的选择。</strong> READ 不必采用整文件注册，整文件注册也不意味着一个文件只能用一条 READ WR。</p>
+<p>Dragonfly SEND/RECV 的 Parent 主动把数据推给 Child；Parent 使用仅本地可访问的 TX pool，完成本地 SEND 后可按 owner 状态复用。Dragonfly READ 的 Child 获得 source descriptor 后主动拉取；Parent 将内存授权给远端，必须管理 descriptor 的寿命、在途读取及撤权，不能把 TX pool 的复用规则直接用于 READ source pool。</p>
+<p><strong>建议保留 Dragonfly 当前单 piece READ 为基线，在重复上传热点上评估受预算约束的不可变 region 注册缓存。</strong> 只有当完整文件已稳定、读取复用足够高且资源预算允许时，才考虑整文件缓存。AgentENV 的 artifact 接口值得参考，但当前回收机制有明确缺口，不能直接作为生产级模板照搬。</p>
+<p>本次会议建议确认三件事：</p>
+<ol>
+<li>目标负载是持续下载不同 piece，还是多个 Child 反复读取相同已完成范围；这决定长期注册能否摊薄成本。</li>
+<li>是否接受同 task 的 region／整文件读取授权；如果只允许指定 piece，就不能简单发放整个 region 的凭证。</li>
+<li>是否先补齐撤权、Storage GC、注册预算与故障回收，再以同条件实验决定注册缓存粒度。</li>
+</ol>
+<h2 id="section-2">2 代码基准和阅读方式</h2>
+<table>
+<thead>
+<tr>
+<th>对象</th>
+<th>分支</th>
+<th>固定提交</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Dragonfly SEND/RECV</td>
+<td><code>urma-rm-prototype</code></td>
+<td><code>1be5f592049db9db849b4f9033e90c5fd58abb3d</code></td>
+</tr>
+<tr>
+<td>Dragonfly READ</td>
+<td><code>urma-rm-read-only-cleanup</code></td>
+<td><code>aedd86330339f844b26a151a2b64565e386f53c8</code></td>
+</tr>
+<tr>
+<td>AgentENV READ</td>
+<td><code>p2p</code></td>
+<td><code>a066e1652d3d4a40cf02865342b439a27a4d8821</code></td>
+</tr>
+<tr>
+<td>UMDK 接口和 UDMA provider</td>
+<td>当前本地检出</td>
+<td><code>3bfff198</code></td>
+</tr>
+</tbody>
+</table>
+<p>Dragonfly 仓库：<code>/home/yuan/workspace/dev/dragonfly/dragonfly-client-urma-read</code>。UMDK 仓库：<code>/home/yuan/workspace/cloud-native/umdk</code>。本次通过固定提交读取 Dragonfly 源码，不纳入工作区未提交修改；不将其他候选分支的能力算入上述基线。</p>
+<p>文中“当前实现”指上述源码；“设计原因”是根据实际权限和生命周期推导的工程解释；“建议方案”需要实现和验证。时序图省略首次能力发现、部分并发和失败分支，聚焦单次传输的所有权。图中 Parent 为上传端，Child 为下载端；蓝色表示 bulk 数据操作，深灰表示控制消息或本地动作，红色表示风险。</p>
+<h2 id="section-3">3 Dragonfly SEND/RECV 与 READ 的实际差异</h2>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>SEND/RECV 基准</th>
+<th>READ 基准</th>
+<th>原因或影响</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>传输模式</td>
+<td>URMA RM</td>
+<td>URMA RM</td>
+<td>差异不是 RC 与 RM</td>
+</tr>
+<tr>
+<td>bulk 发起方</td>
+<td>Parent 提交 SEND_IMM</td>
+<td>Child 提交 READ</td>
+<td>推送变为拉取</td>
+</tr>
+<tr>
+<td>控制面</td>
+<td>TCP，DFUR v4</td>
+<td>TCP，DFUR READ v5</td>
+<td>两边都不把业务控制消息完全放进 bulk 路径</td>
+</tr>
+<tr>
+<td>核心消息</td>
+<td>Request、Ready、RecvPosted、Done</td>
+<td>BufferReady、SegmentOffer、ReadDone、Done；另有取消 drain</td>
+<td>READ 新增内存授权与完成回报</td>
+</tr>
+<tr>
+<td>Parent 数据准备</td>
+<td>mmap／reader 填入长期注册的 TX pool</td>
+<td>每次请求注册 piece source；页对齐 mmap 可直接注册，否则复制到对齐 backing</td>
+<td>READ 直接映射路径可省去 mmap 到 TX pool 的显式拷贝</td>
+</tr>
+<tr>
+<td>Parent source 权限</td>
+<td>pool segment 为 LOCAL_ONLY，不向对端发布 source 地址和 token</td>
+<td>source 为远端 READ 权限，offer 分发地址和 token</td>
+<td>生命周期风险边界不同</td>
+</tr>
+<tr>
+<td>Child 缓冲</td>
+<td>预投 RECV，按窗口形成 RX lease</td>
+<td>piece-sized destination，全部 WR 完成后形成完整 piece lease</td>
+<td>SEND 可窗口流式消费，READ 基准按整 piece 消费</td>
+</tr>
+<tr>
+<td>注册复用</td>
+<td>TX／RX 注册池跨传输复用</td>
+<td>source 按传输注册；destination 按分配长度入池</td>
+<td>READ 并非没有 buffer pool</td>
+</tr>
+<tr>
+<td>流控</td>
+<td>RecvPosted credit、物理 RECV／SEND 配额、窗口和 pipeline</td>
+<td>destination/source 字节准入、在途 READ 窗口、Storage 写并发</td>
+<td>约束从接收槽位变为读取窗口和注册资源</td>
+</tr>
+<tr>
+<td>完成依据</td>
+<td>本地 SEND CQE 回收 TX；RECV CQE 加 Storage 消费完成回收 RX</td>
+<td>Child CQE 与 import 关闭；Parent 还需撤权契约才能释放 source</td>
+<td>远端单边访问不能只依靠 Parent 本地 CQE</td>
+</tr>
+<tr>
+<td>取消影响范围</td>
+<td>该基准缺少 transfer-scoped Cancel，失败可能 abort 共享 lane，影响 sibling transfers</td>
+<td>有 transfer identity 和 cancel/drain 状态；严重失败仍可能关闭 lane 并保留资源</td>
+<td>READ 的独立状态更多，也不能保证所有失败只影响单 piece</td>
+</tr>
+</tbody>
+</table>
+<p>依据：[S1–S5][R1–R8]。</p>
+<h3>3.1 SEND/RECV 时序</h3>
+<figure><svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1120" viewBox="0 0 1280 1120" role="img" aria-label="图 1  SEND RECV 由 Parent 推送数据">
+<defs><marker id="arrow-01-sendrecv-sequence" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke"/></marker></defs>
+<style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei","WenQuanYi Micro Hei",sans-serif}</style>
+<rect width="1280" height="1120" fill="white"/>
+<text x="36" y="43" text-anchor="start" fill="#334155" font-size="25" font-weight="700"><tspan x="36" dy="0">图 1  SEND RECV 由 Parent 推送数据</tspan></text>
+<rect x="20" y="67" width="260" height="56" rx="6" fill="#edf2f7" stroke="#cad5e2"/>
+<text x="150" y="101" text-anchor="middle" fill="#334155" font-size="20" font-weight="600"><tspan x="150" dy="0">Parent Storage</tspan></text>
+<line x1="150" y1="123" x2="150" y2="1050" stroke="#c4ceda" stroke-dasharray="6 6"/>
+<rect x="340" y="67" width="260" height="56" rx="6" fill="#edf2f7" stroke="#cad5e2"/>
+<text x="470" y="101" text-anchor="middle" fill="#334155" font-size="20" font-weight="600"><tspan x="470" dy="0">Parent URMA</tspan></text>
+<line x1="470" y1="123" x2="470" y2="1050" stroke="#c4ceda" stroke-dasharray="6 6"/>
+<rect x="670" y="67" width="260" height="56" rx="6" fill="#edf2f7" stroke="#cad5e2"/>
+<text x="800" y="101" text-anchor="middle" fill="#334155" font-size="20" font-weight="600"><tspan x="800" dy="0">Child URMA</tspan></text>
+<line x1="800" y1="123" x2="800" y2="1050" stroke="#c4ceda" stroke-dasharray="6 6"/>
+<rect x="990" y="67" width="260" height="56" rx="6" fill="#edf2f7" stroke="#cad5e2"/>
+<text x="1120" y="101" text-anchor="middle" fill="#334155" font-size="20" font-weight="600"><tspan x="1120" dy="0">Child Storage</tspan></text>
+<line x1="1120" y1="123" x2="1120" y2="1050" stroke="#c4ceda" stroke-dasharray="6 6"/>
+<text x="14" y="175" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">1</tspan></text>
+<text x="635.0" y="157" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="635.0" dy="0">TCP Request 请求 piece</tspan></text>
+<line x1="800" y1="194" x2="470" y2="194" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-01-sendrecv-sequence)"/>
+<text x="14" y="244" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">2</tspan></text>
+<text x="635.0" y="226" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="635.0" dy="0">TCP Ready 返回 piece 元数据</tspan></text>
+<line x1="470" y1="263" x2="800" y2="263" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-01-sendrecv-sequence)"/>
+<text x="14" y="313" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">3</tspan></text>
+<text x="310.0" y="295" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="310.0" dy="0">mmap 复制或 reader 填充 TX lease</tspan></text>
+<line x1="150" y1="332" x2="470" y2="332" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-01-sendrecv-sequence)"/>
+<text x="14" y="382" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">4</tspan></text>
+<rect x="658" y="351" width="284" height="55" rx="5" fill="white" stroke="#334155"/>
+<text x="800" y="372" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="800" dy="0">借 RX 槽位并预投 RECV</tspan></text>
+<text x="14" y="451" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">5</tspan></text>
+<text x="635.0" y="433" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="635.0" dy="0">TCP RecvPosted 授予窗口 credit</tspan></text>
+<line x1="800" y1="470" x2="470" y2="470" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-01-sendrecv-sequence)"/>
+<text x="14" y="520" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">6</tspan></text>
+<text x="635.0" y="502" text-anchor="middle" fill="#1d5fa7" font-size="17" font-weight="400"><tspan x="635.0" dy="0">SEND_IMM 发送 payload 与路由标识</tspan></text>
+<line x1="470" y1="539" x2="800" y2="539" stroke="#1d5fa7" stroke-width="2.6" marker-end="url(#arrow-01-sendrecv-sequence)"/>
+<text x="14" y="589" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">7</tspan></text>
+<rect x="328" y="558" width="284" height="55" rx="5" fill="white" stroke="#334155"/>
+<text x="470" y="579" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="470" dy="0">SEND CQE 后 TX 可复用</tspan></text>
+<text x="14" y="658" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">8</tspan></text>
+<rect x="658" y="627" width="284" height="55" rx="5" fill="white" stroke="#334155"/>
+<text x="800" y="648" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="800" dy="0">RECV CQE 形成 RX lease</tspan></text>
+<text x="14" y="727" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">9</tspan></text>
+<text x="960.0" y="709" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="960.0" dy="0">非最终窗口交给 Storage</tspan></text>
+<line x1="800" y1="746" x2="1120" y2="746" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-01-sendrecv-sequence)"/>
+<text x="14" y="796" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">10</tspan></text>
+<rect x="978" y="765" width="284" height="55" rx="5" fill="white" stroke="#334155"/>
+<text x="1120" y="786" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="1120" dy="0">CRC 与 pwrite 消费窗口</tspan></text>
+<text x="14" y="865" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">11</tspan></text>
+<text x="960.0" y="847" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="960.0" dy="0">recycle 后 RX 可再次预投</tspan></text>
+<line x1="1120" y1="884" x2="800" y2="884" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-01-sendrecv-sequence)"/>
+<text x="14" y="934" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">12</tspan></text>
+<text x="635.0" y="916" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="635.0" dy="0">全部发送结束后 TCP Done</tspan></text>
+<line x1="470" y1="953" x2="800" y2="953" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-01-sendrecv-sequence)"/>
+<text x="14" y="1003" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">13</tspan></text>
+<text x="960.0" y="985" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="960.0" dy="0">验证 Done 后交付最终窗口</tspan></text>
+<line x1="800" y1="1022" x2="1120" y2="1022" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-01-sendrecv-sequence)"/>
+<text x="36" y="1090" text-anchor="start" fill="#64748b" font-size="16" font-weight="400"><tspan x="36" dy="0">窗口可流水执行；图示为逻辑依赖，未规定两个端点 CQE 的先后顺序。</tspan></text>
+</svg><figcaption>图 1 Dragonfly SEND RECV 时序</figcaption></figure>
+<p>Parent 的 <code>PieceSource::fill</code> 即使读取 mmap，也会将内容复制到 TX lease；reader 路径则直接读入 TX lease。Child 先实际投递 RECV，再发送 <code>RecvPosted</code>，Parent 获得 credit 后提交 SEND_IMM；immediate data 由 transfer id 与 chunk id 组成，用于接收完成的逻辑路由。[S1–S4]</p>
+<p><strong>TX SEND 完成与 Child 落盘是不同事件。</strong> 本地 SEND 完成使源槽位满足相应的复用条件，无需等待 Child 的 CRC／pwrite；Child RX 槽位必须等消费者完成并 recycle 才能重新投递。最后一个 RX window 会等 <code>Done</code> 验证后才交给 Storage，避免业务仅按长度判断成功而掩盖 terminal 协议失败。[S2–S5]</p>
+<p>图 1 的池复用以 owner 对 CQE、lease 和错误状态的校验为前提；不是超时后直接覆盖槽位。</p>
+<h3>3.2 READ 时序</h3>
+<figure><svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1258" viewBox="0 0 1280 1258" role="img" aria-label="图 2  READ 由 Child 拉取 已完成后才交付完整 piece">
+<defs><marker id="arrow-02-read-sequence" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke"/></marker></defs>
+<style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei","WenQuanYi Micro Hei",sans-serif}</style>
+<rect width="1280" height="1258" fill="white"/>
+<text x="36" y="43" text-anchor="start" fill="#334155" font-size="25" font-weight="700"><tspan x="36" dy="0">图 2  READ 由 Child 拉取 已完成后才交付完整 piece</tspan></text>
+<rect x="20" y="67" width="260" height="56" rx="6" fill="#edf2f7" stroke="#cad5e2"/>
+<text x="150" y="101" text-anchor="middle" fill="#334155" font-size="20" font-weight="600"><tspan x="150" dy="0">Parent Storage</tspan></text>
+<line x1="150" y1="123" x2="150" y2="1188" stroke="#c4ceda" stroke-dasharray="6 6"/>
+<rect x="340" y="67" width="260" height="56" rx="6" fill="#edf2f7" stroke="#cad5e2"/>
+<text x="470" y="101" text-anchor="middle" fill="#334155" font-size="20" font-weight="600"><tspan x="470" dy="0">Parent URMA</tspan></text>
+<line x1="470" y1="123" x2="470" y2="1188" stroke="#c4ceda" stroke-dasharray="6 6"/>
+<rect x="670" y="67" width="260" height="56" rx="6" fill="#edf2f7" stroke="#cad5e2"/>
+<text x="800" y="101" text-anchor="middle" fill="#334155" font-size="20" font-weight="600"><tspan x="800" dy="0">Child URMA</tspan></text>
+<line x1="800" y1="123" x2="800" y2="1188" stroke="#c4ceda" stroke-dasharray="6 6"/>
+<rect x="990" y="67" width="260" height="56" rx="6" fill="#edf2f7" stroke="#cad5e2"/>
+<text x="1120" y="101" text-anchor="middle" fill="#334155" font-size="20" font-weight="600"><tspan x="1120" dy="0">Child Storage</tspan></text>
+<line x1="1120" y1="123" x2="1120" y2="1188" stroke="#c4ceda" stroke-dasharray="6 6"/>
+<text x="14" y="175" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">1</tspan></text>
+<text x="635.0" y="157" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="635.0" dy="0">TCP BufferReady 请求 piece</tspan></text>
+<line x1="800" y1="194" x2="470" y2="194" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-02-read-sequence)"/>
+<text x="14" y="244" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">2</tspan></text>
+<text x="310.0" y="226" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="310.0" dy="0">等待 piece 完成并获取内容</tspan></text>
+<line x1="470" y1="263" x2="150" y2="263" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-02-read-sequence)"/>
+<text x="14" y="313" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">3</tspan></text>
+<text x="310.0" y="295" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="310.0" dy="0">稳定 mmap 或 reader 内容</tspan></text>
+<line x1="150" y1="332" x2="470" y2="332" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-02-read-sequence)"/>
+<text x="14" y="382" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">4</tspan></text>
+<rect x="328" y="351" width="284" height="55" rx="5" fill="white" stroke="#334155"/>
+<text x="470" y="372" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="470" dy="0">注册 READ source 与新 token</tspan></text>
+<text x="14" y="451" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">5</tspan></text>
+<text x="635.0" y="433" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="635.0" dy="0">TCP SegmentOffer 地址与凭证</tspan></text>
+<line x1="470" y1="470" x2="800" y2="470" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-02-read-sequence)"/>
+<text x="14" y="520" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">6</tspan></text>
+<rect x="658" y="489" width="284" height="55" rx="5" fill="white" stroke="#334155"/>
+<text x="800" y="510" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="800" dy="0">借目的缓冲并 import source</tspan></text>
+<text x="14" y="589" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">7</tspan></text>
+<text x="635.0" y="571" text-anchor="middle" fill="#1d5fa7" font-size="17" font-weight="400"><tspan x="635.0" dy="0">提交单边 READ 请求</tspan></text>
+<line x1="800" y1="608" x2="470" y2="608" stroke="#1d5fa7" stroke-width="2.6" marker-end="url(#arrow-02-read-sequence)"/>
+<text x="14" y="658" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">8</tspan></text>
+<text x="635.0" y="640" text-anchor="middle" fill="#1d5fa7" font-size="17" font-weight="400"><tspan x="635.0" dy="0">硬件返回 payload 到 destination</tspan></text>
+<line x1="470" y1="677" x2="800" y2="677" stroke="#1d5fa7" stroke-width="2.6" marker-end="url(#arrow-02-read-sequence)"/>
+<text x="14" y="727" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">9</tspan></text>
+<rect x="658" y="696" width="284" height="55" rx="5" fill="white" stroke="#334155"/>
+<text x="800" y="717" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="800" dy="0">全部 CQE 退役并关闭 import</tspan></text>
+<text x="14" y="796" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">10</tspan></text>
+<text x="635.0" y="778" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="635.0" dy="0">TCP ReadDone</tspan></text>
+<line x1="800" y1="815" x2="470" y2="815" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-02-read-sequence)"/>
+<text x="14" y="865" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">11</tspan></text>
+<rect x="328" y="834" width="284" height="55" rx="5" fill="white" stroke="#334155"/>
+<text x="470" y="855" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="470" dy="0">依 provider 契约撤权并释放</tspan></text>
+<text x="14" y="934" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">12</tspan></text>
+<text x="635.0" y="916" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="635.0" dy="0">TCP Done</tspan></text>
+<line x1="470" y1="953" x2="800" y2="953" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-02-read-sequence)"/>
+<text x="14" y="1003" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">13</tspan></text>
+<text x="960.0" y="985" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="960.0" dy="0">交付完整不可变 piece lease</tspan></text>
+<line x1="800" y1="1022" x2="1120" y2="1022" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-02-read-sequence)"/>
+<text x="14" y="1072" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">14</tspan></text>
+<rect x="978" y="1041" width="284" height="55" rx="5" fill="white" stroke="#334155"/>
+<text x="1120" y="1062" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="1120" dy="0">CRC 与 pwrite 消费 lease</tspan></text>
+<text x="14" y="1141" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">15</tspan></text>
+<text x="960.0" y="1123" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="960.0" dy="0">recycle destination 回池</tspan></text>
+<line x1="1120" y1="1160" x2="800" y2="1160" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-02-read-sequence)"/>
+<text x="36" y="1228" text-anchor="start" fill="#64748b" font-size="16" font-weight="400"><tspan x="36" dy="0">Parent URMA lifeline 表示节点及硬件；不会为每条 READ 唤起 Parent 业务处理。</tspan></text>
+</svg><figcaption>图 2 Dragonfly READ 时序</figcaption></figure>
+<p>Parent 按请求等待 piece 完成并取得内容，注册 source 后返回 <code>SegmentOffer</code>，其中包括段地址、长度、TokenID、TokenValue、generation、piece offset 和 digest。Child 通过 import 获得远端访问描述，按能力协商结果提交 READ。[R1–R4]</p>
+<p>当前提交把软件单 WR 默认上限设为 <code>u32::MAX</code>，并与双方 provider 的 READ 上限取约束。piece 小于等于有效上限时可用一条 WR；更大时切分 WR，并按在途窗口补充提交。<strong>切分 WR 不等于切分 source segment</strong>；仍是整 piece source 和 destination。此前版本的固定 1 MiB 默认值不适用于本次基准。[R2][R3][R9]</p>
+<p>全部 READ WR 退役后，Child 停止 posting、关闭 import，并在 native owner 内提取不可变 destination lease；完成 <code>ReadDone</code>／<code>Done</code> 交换后才将它返回给 Storage。Parent 在 <code>Done</code> 前注销并释放本次 source；Storage 消费目的缓冲时，不再依赖 Parent source。[R3][R5]</p>
+<p><strong>READ 省去了 Parent 为每块数据提交 SEND、管理 bulk credit 的工作，但没有消除 CPU 工作。</strong> Parent 仍处理请求、打开文件、注册、offer、完成消息与撤权；Child 承担 READ 提交和完成调度。是否更快取决于注册、拷贝、CPU 和存储成本的相对大小。</p>
+<h3>3.3 两边都不能笼统称为端到端零拷贝</h3>
+<p>SEND mmap 路径存在 mmap 到 TX pool 的复制；RX 的生产消费路径可直接借用注册窗口做 CRC 和位置写入。READ 的页对齐 source mmap 可直接注册，destination lease 也避免复制成普通 <code>Bytes</code>；reader 或不满足直接注册条件的路径仍有复制。两者普通文件写入均有存储系统调用与缓存成本。[S1][S5][R4][R5]</p>
+<h2 id="section-4">4 READ 为什么没有直接采用长期 source pool</h2>
+<p>这里的“没有 source pool”特指：<strong>没有把同一批远端可读 segment 永久注册，然后不断覆盖成不同 piece。</strong> 它不表示不能池化内存，也不表示所有 READ 设计都必须逐 piece 注册。</p>
+<h3>4.1 TX pool 和 READ source pool 的关键边界</h3>
+<p>SEND TX segment 是 <code>LOCAL_ONLY</code>。Child 没有 Parent TX 的远端 source 凭证；Parent 不再主动 SEND 后，Child 不能用旧 source descriptor 自行拉取新内容。槽位在本地 WR 退役后复用，主要依靠本地 owner 和 CQE 管理。</p>
+<p>READ source 则把访问能力交给 Child。即使 TCP 消息的 generation 已更新，持有旧地址和 token 的 Child 仍可能直接提交硬件 READ，绕过业务状态机。如果槽位注册和 token 不变，覆盖内容就可能暴露下一片数据。</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" width="1280" height="706" viewBox="0 0 1280 706" role="img" aria-label="图 3  固定授权槽位换内容 旧凭证仍可能读取新 piece">
+<defs><marker id="arrow-03-source-pool-risk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke"/></marker></defs>
+<style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei","WenQuanYi Micro Hei",sans-serif}</style>
+<rect width="1280" height="706" fill="white"/>
+<text x="36" y="43" text-anchor="start" fill="#334155" font-size="25" font-weight="700"><tspan x="36" dy="0">图 3  固定授权槽位换内容 旧凭证仍可能读取新 piece</tspan></text>
+<rect x="70" y="67" width="260" height="56" rx="6" fill="#edf2f7" stroke="#cad5e2"/>
+<text x="200" y="101" text-anchor="middle" fill="#334155" font-size="20" font-weight="600"><tspan x="200" dy="0">Parent source pool</tspan></text>
+<line x1="200" y1="123" x2="200" y2="636" stroke="#c4ceda" stroke-dasharray="6 6"/>
+<rect x="510" y="67" width="260" height="56" rx="6" fill="#edf2f7" stroke="#cad5e2"/>
+<text x="640" y="101" text-anchor="middle" fill="#334155" font-size="20" font-weight="600"><tspan x="640" dy="0">旧 Child</tspan></text>
+<line x1="640" y1="123" x2="640" y2="636" stroke="#c4ceda" stroke-dasharray="6 6"/>
+<rect x="950" y="67" width="260" height="56" rx="6" fill="#edf2f7" stroke="#cad5e2"/>
+<text x="1080" y="101" text-anchor="middle" fill="#334155" font-size="20" font-weight="600"><tspan x="1080" dy="0">新 Child</tspan></text>
+<line x1="1080" y1="123" x2="1080" y2="636" stroke="#c4ceda" stroke-dasharray="6 6"/>
+<text x="14" y="175" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">1</tspan></text>
+<rect x="58" y="144" width="284" height="55" rx="5" fill="white" stroke="#334155"/>
+<text x="200" y="165" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="200" dy="0">slot 0 内容为 X 授权 A</tspan></text>
+<text x="14" y="244" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">2</tspan></text>
+<text x="420.0" y="226" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="420.0" dy="0">发布 slot 0 地址与凭证 A</tspan></text>
+<line x1="200" y1="263" x2="640" y2="263" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-03-source-pool-risk)"/>
+<text x="14" y="313" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">3</tspan></text>
+<rect x="498" y="282" width="284" height="55" rx="5" fill="white" stroke="#334155"/>
+<text x="640" y="303" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="640" dy="0">保留旧 descriptor</tspan></text>
+<text x="14" y="382" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">4</tspan></text>
+<rect x="58" y="351" width="284" height="55" rx="5" fill="white" stroke="#b42318"/>
+<text x="200" y="372" text-anchor="middle" fill="#b42318" font-size="17" font-weight="400"><tspan x="200" dy="0">直接覆盖为 Y 授权未变</tspan></text>
+<text x="14" y="451" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">5</tspan></text>
+<text x="640.0" y="433" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="640.0" dy="0">向新请求发布 Y</tspan></text>
+<line x1="200" y1="470" x2="1080" y2="470" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-03-source-pool-risk)"/>
+<text x="14" y="520" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">6</tspan></text>
+<text x="420.0" y="502" text-anchor="middle" fill="#b42318" font-size="17" font-weight="400"><tspan x="420.0" dy="0">旧 Child 仍用 A 发 READ</tspan></text>
+<line x1="640" y1="539" x2="200" y2="539" stroke="#b42318" stroke-width="1.7" marker-end="url(#arrow-03-source-pool-risk)"/>
+<text x="14" y="589" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">7</tspan></text>
+<text x="420.0" y="571" text-anchor="middle" fill="#b42318" font-size="17" font-weight="400"><tspan x="420.0" dy="0">可能返回 Y 而非 X</tspan></text>
+<line x1="200" y1="608" x2="640" y2="608" stroke="#b42318" stroke-width="1.7" marker-end="url(#arrow-03-source-pool-risk)"/>
+<text x="36" y="676" text-anchor="start" fill="#64748b" font-size="16" font-weight="400"><tspan x="36" dy="0">这是错误复用方式示意。软件 generation 不能撤销硬件授权；撤权后仍需处理在途访问。</tspan></text>
+</svg><figcaption>图 3 长期 source pool 的旧凭证风险</figcaption></figure>
+<p><strong>图 3 是不正确的池复用方式示意，不是说当前 Dragonfly 已这样实现。</strong> 更换软件变量、transfer id 或 catalog 条目，不会自动改变硬件授权；token 轮换也不能自动撤回已通过权限检查的在途 READ。</p>
+<h3>4.2 当前 UMDK 的约束</h3>
+<p>检查的 URMA API 和 provider 操作表没有公开的 <code>modify_seg</code>／<code>update_token</code>。UDMA 注册通过 <code>ummu_grant</code> 安装地址范围与 token，注销通过 <code>ummu_ungrant</code> 撤销。<code>SEND_INVALIDATE</code> 接收路径调用 <code>ummu_free_tid</code>，不是保留多 segment source pool 并逐槽位更新 TokenValue 的接口。[U1–U3]</p>
+<p>TokenID 不是必然一个 segment 独占：UDMA 支持 table mode，多 segment 可共享 TokenID；TokenValue 随各范围授权。共享 TokenID 不能通过随意释放整个 TID 来完成某个槽位的独立轮换。</p>
+<p>当前实现还存在一个关键限制：UDMA 的 <code>ummu_ungrant</code> 失败仅记录日志，外层 unregister 在该路径仍可返回成功。Dragonfly 因此要求部署方验证 provider 撤权契约，并用默认关闭的 <code>providerRevocationValidated</code> 限制 Parent 服务发布。<strong>开关是外部验证前提的声明，不是自动完成撤权检测。</strong> [R4][R6][U2]</p>
+<p>上述结论限定于所检查的接口和实现；底层 libummu 属于外部依赖，不据此断言所有硬件或未来 SDK 都无法原地换 token。</p>
+<h3>4.3 可以做哪种 pool</h3>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>能省什么</th>
+<th>必须承担什么</th>
+<th>本次判断</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>只复用普通 buffer，每次重建 source 授权</td>
+<td>减少分配成本</td>
+<td>仍有注销／注册、撤权和 drain；可能增加 staging copy</td>
+<td>可独立评估，不等同于持久注册池</td>
+</tr>
+<tr>
+<td>长期注册 destination pool</td>
+<td>减少接收缓冲注册成本</td>
+<td>只在本地 WR 与 CPU 消费完成后复用</td>
+<td>READ 基准已经实现</td>
+</tr>
+<tr>
+<td>长期注册 source，固定 token，槽位换 piece</td>
+<td>省注册成本</td>
+<td>旧凭证可继续访问新内容</td>
+<td>不采用</td>
+</tr>
+<tr>
+<td>长期注册不可变 piece／region 缓存</td>
+<td>命中时省注册与源准备</td>
+<td>地址身份、授权范围、共享 lease、GC、预算、撤权淘汰</td>
+<td>适合热点复用的候选方向</td>
+</tr>
+<tr>
+<td>provider 原地轮换 source token</td>
+<td>有机会保留注册、更新授权</td>
+<td>需要 SDK 支持、缓存失效和在途 drain 的可靠完成语义</td>
+<td>本次代码未提供完整机制</td>
+</tr>
+</tbody>
+</table>
+<p>单 piece 方案将 source 资源寿命限定在一次传输，缩小授权范围，也便于先验证协议与异常路径；代价是同一 piece 的多次上传可能反复注册。选择它是可验证性和性能成本之间的取舍，不能解释成 READ 天然不支持池化。</p>
+<h2 id="section-5">5 AgentENV READ 与 Dragonfly READ 的差异</h2>
+<p>AgentENV 以 <code>P2pTransport</code> 暴露 artifact 发布、查询、完整读取及任意字节范围读取。文件路径发布时，优先将整个文件 mmap 并注册为一个 source segment；发布存活期间可被多个请求复用。Dragonfly READ v5 以一次 piece 传输为对象，source 按请求注册，完成后撤销。[A1–A4][R1–R4]</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>Dragonfly READ</th>
+<th>AgentENV READ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>业务对象</td>
+<td>task、piece kind、piece number</td>
+<td>artifact key、descriptor、字节范围</td>
+</tr>
+<tr>
+<td>source 注册寿命</td>
+<td>单次 piece transfer</td>
+<td>artifact 发布缓存寿命</td>
+</tr>
+<tr>
+<td>查询与控制</td>
+<td>TCP lane、DFUR v5，含完成和撤权阶段</td>
+<td>URMA SEND/RECV JSON catalog；READ 路径没有逐次 ReadDone／Done 握手</td>
+</tr>
+<tr>
+<td>权限范围</td>
+<td>本次 source 为 piece 范围、READ-only、独立 TokenValue</td>
+<td>整 artifact 段；当前注册为 RW/ATOMIC 组合，未启用 TokenValue 校验</td>
+</tr>
+<tr>
+<td>source 复用</td>
+<td>同一 piece 重复上传会重新注册</td>
+<td>多个范围请求可复用同一注册</td>
+</tr>
+<tr>
+<td>destination</td>
+<td>piece-sized 注册缓冲，安全 recycle 后入池</td>
+<td>每条流独立注册最大 16 MiB bounce window，复制成 Bytes 输出</td>
+</tr>
+<tr>
+<td>单次 READ 调度</td>
+<td>根据 piece 和双方 provider 上限决定大小，可窗口化多 WR</td>
+<td>默认 4 MiB chunk，单范围内逐 WR 等待 CQE</td>
+</tr>
+<tr>
+<td>准入</td>
+<td>source/destination/per-peer/quarantine 等字节预算</td>
+<td>segment 和 import 条目上限；没有发布总字节与单文件大小预算</td>
+</tr>
+<tr>
+<td>回收模型</td>
+<td>owner、pending WR、retained/quarantine、外部撤权契约</td>
+<td>LRU、unpublish、shutdown 调用注销；缺少完整在途保护和失败保留</td>
+</tr>
+<tr>
+<td>Storage 集成</td>
+<td>mmap 或复制 source；目的 lease 直接交给 Storage 消费</td>
+<td>对上层只暴露 Path/Bytes/流；但隐式依赖源文件不变和缓存生命周期</td>
+</tr>
+</tbody>
+</table>
+<p>AgentENV 的通用接口更独立，但不意味着 GC、撤权与回收问题已经解决。其 <code>unpublish</code> 当前先删 backing 再 unregister；LRU 注销后仍保留 backing；读取错误后外层会忽略注销结果并释放 bounce；import 淘汰没有在途引用保护。当前实现更轻，部分原因是这些机制尚未完整建立。[A2–A5]</p>
+<h2 id="section-6">6 单 piece 与 region 及整文件注册的取舍</h2>
+<figure><svg xmlns="http://www.w3.org/2000/svg" width="1280" height="620" viewBox="0 0 1280 620" role="img" aria-label="图 4  注册粒度决定授权范围和复用范围">
+<defs><marker id="arrow-04-registration-granularity" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke"/></marker></defs>
+<style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei","WenQuanYi Micro Hei",sans-serif}</style>
+<rect width="1280" height="620" fill="white"/>
+<text x="36" y="43" text-anchor="start" fill="#334155" font-size="25" font-weight="700"><tspan x="36" dy="0">图 4  注册粒度决定授权范围和复用范围</tspan></text>
+<text x="34" y="170" text-anchor="start" fill="#334155" font-size="23" font-weight="600"><tspan x="34" dy="0">单 piece</tspan></text>
+<rect x="260" y="145" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="286.0" y="174" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="286.0" dy="0">1</tspan></text>
+<rect x="315" y="145" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="341.0" y="174" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="341.0" dy="0">2</tspan></text>
+<rect x="370" y="145" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="396.0" y="174" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="396.0" dy="0">3</tspan></text>
+<rect x="425" y="145" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="451.0" y="174" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="451.0" dy="0">4</tspan></text>
+<rect x="480" y="145" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="506.0" y="174" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="506.0" dy="0">5</tspan></text>
+<rect x="535" y="145" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="561.0" y="174" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="561.0" dy="0">6</tspan></text>
+<rect x="590" y="145" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="616.0" y="174" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="616.0" dy="0">7</tspan></text>
+<rect x="645" y="145" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="671.0" y="174" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="671.0" dy="0">8</tspan></text>
+<rect x="700" y="145" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="726.0" y="174" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="726.0" dy="0">9</tspan></text>
+<rect x="755" y="145" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="781.0" y="174" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="781.0" dy="0">10</tspan></text>
+<rect x="810" y="145" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="836.0" y="174" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="836.0" dy="0">11</tspan></text>
+<rect x="865" y="145" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="891.0" y="174" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="891.0" dy="0">12</tspan></text>
+<rect x="920" y="145" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="946.0" y="174" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="946.0" dy="0">13</tspan></text>
+<rect x="975" y="145" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="1001.0" y="174" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="1001.0" dy="0">14</tspan></text>
+<rect x="1030" y="145" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="1056.0" y="174" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="1056.0" dy="0">15</tspan></text>
+<rect x="1085" y="145" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="1111.0" y="174" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="1111.0" dy="0">16</tspan></text>
+<rect x="532" y="140" width="58" height="58" fill="none" stroke="#1d5fa7" stroke-width="3"/>
+<text x="260" y="233" text-anchor="start" fill="#334155" font-size="20" font-weight="400"><tspan x="260" dy="0">只示意当前请求的一片；按传输注册与撤销</tspan></text>
+<text x="34" y="315" text-anchor="start" fill="#334155" font-size="23" font-weight="600"><tspan x="34" dy="0">region</tspan></text>
+<rect x="260" y="290" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="286.0" y="319" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="286.0" dy="0">1</tspan></text>
+<rect x="315" y="290" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="341.0" y="319" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="341.0" dy="0">2</tspan></text>
+<rect x="370" y="290" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="396.0" y="319" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="396.0" dy="0">3</tspan></text>
+<rect x="425" y="290" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="451.0" y="319" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="451.0" dy="0">4</tspan></text>
+<rect x="480" y="290" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="506.0" y="319" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="506.0" dy="0">5</tspan></text>
+<rect x="535" y="290" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="561.0" y="319" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="561.0" dy="0">6</tspan></text>
+<rect x="590" y="290" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="616.0" y="319" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="616.0" dy="0">7</tspan></text>
+<rect x="645" y="290" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="671.0" y="319" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="671.0" dy="0">8</tspan></text>
+<rect x="700" y="290" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="726.0" y="319" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="726.0" dy="0">9</tspan></text>
+<rect x="755" y="290" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="781.0" y="319" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="781.0" dy="0">10</tspan></text>
+<rect x="810" y="290" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="836.0" y="319" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="836.0" dy="0">11</tspan></text>
+<rect x="865" y="290" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="891.0" y="319" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="891.0" dy="0">12</tspan></text>
+<rect x="920" y="290" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="946.0" y="319" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="946.0" dy="0">13</tspan></text>
+<rect x="975" y="290" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="1001.0" y="319" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="1001.0" dy="0">14</tspan></text>
+<rect x="1030" y="290" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="1056.0" y="319" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="1056.0" dy="0">15</tspan></text>
+<rect x="1085" y="290" width="52" height="48" fill="#f3f5f8" stroke="#bdc9d8"/>
+<text x="1111.0" y="319" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="1111.0" dy="0">16</tspan></text>
+<rect x="477" y="285" width="223" height="58" fill="none" stroke="#1d5fa7" stroke-width="3"/>
+<text x="260" y="378" text-anchor="start" fill="#334155" font-size="20" font-weight="400"><tspan x="260" dy="0">示意 4 片一组；持有凭证可读整个组</tspan></text>
+<text x="34" y="460" text-anchor="start" fill="#334155" font-size="23" font-weight="600"><tspan x="34" dy="0">整文件</tspan></text>
+<rect x="260" y="435" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="286.0" y="464" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="286.0" dy="0">1</tspan></text>
+<rect x="315" y="435" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="341.0" y="464" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="341.0" dy="0">2</tspan></text>
+<rect x="370" y="435" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="396.0" y="464" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="396.0" dy="0">3</tspan></text>
+<rect x="425" y="435" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="451.0" y="464" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="451.0" dy="0">4</tspan></text>
+<rect x="480" y="435" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="506.0" y="464" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="506.0" dy="0">5</tspan></text>
+<rect x="535" y="435" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="561.0" y="464" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="561.0" dy="0">6</tspan></text>
+<rect x="590" y="435" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="616.0" y="464" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="616.0" dy="0">7</tspan></text>
+<rect x="645" y="435" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="671.0" y="464" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="671.0" dy="0">8</tspan></text>
+<rect x="700" y="435" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="726.0" y="464" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="726.0" dy="0">9</tspan></text>
+<rect x="755" y="435" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="781.0" y="464" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="781.0" dy="0">10</tspan></text>
+<rect x="810" y="435" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="836.0" y="464" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="836.0" dy="0">11</tspan></text>
+<rect x="865" y="435" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="891.0" y="464" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="891.0" dy="0">12</tspan></text>
+<rect x="920" y="435" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="946.0" y="464" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="946.0" dy="0">13</tspan></text>
+<rect x="975" y="435" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="1001.0" y="464" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="1001.0" dy="0">14</tspan></text>
+<rect x="1030" y="435" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="1056.0" y="464" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="1056.0" dy="0">15</tspan></text>
+<rect x="1085" y="435" width="52" height="48" fill="#dbeafe" stroke="#bdc9d8"/>
+<text x="1111.0" y="464" text-anchor="middle" fill="#334155" font-size="16" font-weight="400"><tspan x="1111.0" dy="0">16</tspan></text>
+<rect x="257" y="430" width="883" height="58" fill="none" stroke="#1d5fa7" stroke-width="3"/>
+<text x="260" y="523" text-anchor="start" fill="#334155" font-size="20" font-weight="400"><tspan x="260" dy="0">一次覆盖全文件；读取一片不缩小硬件授权</tspan></text>
+<text x="34" y="588" text-anchor="start" fill="#64748b" font-size="18" font-weight="400"><tspan x="34" dy="0">蓝框为 source 注册与授权范围。16 个 piece 为示意，不代表分组最优值或性能结论。</tspan></text>
+</svg><figcaption>图 4 注册和授权粒度</figcaption></figure>
+<p>图 4 的 16 个 piece 仅说明范围关系，不代表测得的最佳分组大小。注册范围也不等于一条 WR 的传输大小。</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>单 piece 按请求注册</th>
+<th>按需不可变 region 缓存</th>
+<th>整文件长期注册</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>注册成本</td>
+<td>每次传输支付，热门 piece 重复付费</td>
+<td>region 命中复用，多片共享</td>
+<td>文件内所有读取可摊薄一次注册</td>
+</tr>
+<tr>
+<td>保留资源</td>
+<td>主要跟当前传输并发相关</td>
+<td>跟热点 region 集合相关，可按字节约束</td>
+<td>跟所有缓存文件总大小相关，单文件可能很大</td>
+</tr>
+<tr>
+<td>读取授权</td>
+<td>本次 piece 范围</td>
+<td>整 region；不能只靠协议限制为一片</td>
+<td>整文件；不能只靠 piece 请求限制权限</td>
+</tr>
+<tr>
+<td>文件未全部下载完成</td>
+<td>等当前 piece 完成即可</td>
+<td>需已完成、稳定的范围；邻片未完成应退回单片</td>
+<td>注册整个文件不证明每个范围已完成，必须限制发布范围或等待完成</td>
+</tr>
+<tr>
+<td>GC 影响</td>
+<td>短期 owner；仍需保活与撤权</td>
+<td>task 与多 region、共享 lease 协调</td>
+<td>一个活跃请求可能使整个注册与映射继续保留</td>
+</tr>
+<tr>
+<td>源端直接映射</td>
+<td>可行，受页对齐等条件限制</td>
+<td>可行，范围需稳定且支持直接注册</td>
+<td>可行，文件需稳定；不是获得内容快照</td>
+</tr>
+<tr>
+<td>实现复杂度</td>
+<td>transfer 状态较多，缓存状态较少</td>
+<td>transfer 加共享注册缓存、版本、淘汰</td>
+<td>缓存对象较少，但大范围授权与容量风险突出</td>
+</tr>
+<tr>
+<td>合适负载</td>
+<td>低复用、不断变化的下载任务</td>
+<td>多 Child 反复读取热点片段</td>
+<td>稳定不可变文件、多次随机／完整读取</td>
+</tr>
+</tbody>
+</table>
+<p><strong>整文件注册不等于所有内存成本都能被 mmap 延迟。</strong> mmap 本身不代表全文件立即驻留；所检查 READ source 注册 <code>non_pin=0</code>，会进入 provider 的 pin 路径。实际物理驻留、锁页、注册上限和失败行为必须在目标环境验证。AgentENV 当前不根据 512 GiB 等主机容量自动计算安全预算，默认 256 个 segment 也不是字节上限。[A3][R4][U2]</p>
+<p>性能可以用下面的成本分解讨论，而不是先下结论：</p>
+<pre><code class="language-text">一次服务成本 ≈ source 准备 + 注册/import + 数据传输
+             + 控制/撤权 + CRC/落盘
+
+单 piece：注册成本随传输次数重复发生
+注册缓存：注册与淘汰成本可被命中次数摊薄，但增加长期保留成本
+</code></pre>
+<p>这不是耗时简单相加的实测模型，流水线会产生重叠。实际选择要同时看注册时间占比、缓存命中率、每注册字节服务的数据量、注册字节峰值和 GC 回收滞后。</p>
+<h2 id="section-7">7 Dragonfly 改成 AgentENV 式方案需要解决什么</h2>
+<p><strong>不是只将 <code>piece.length</code> 替换成 <code>file.length</code>。</strong> 长期共享 source 将资源所有权从某条 lane／某次传输提升到 task 文件或 region 缓存，需要新增下面的边界。</p>
+<h3>7.1 先决定授权范围和内容稳定性</h3>
+<p>持有整文件或 region 凭证的 Child 可能读取整个授权范围；业务约定的 piece offset 不构成硬件隔离。应明确接受同 task 范围授权，或继续 exact-piece 授权。</p>
+<p>当前 task 文件由 piece 在各自 offset 写入；完成一片不代表整个文件已完成。region 应只覆盖已完成且连续的范围，不能把未完成、正在写入的内容一并开放。mmap 保活不等于内容不可变：覆盖／truncate 仍需禁止或协调；路径 unlink 与旧映射保留又是另一种情况。[R10]</p>
+<h3>7.2 建立共享 source 和独立传输 lease</h3>
+<p>当前 source 归属一次传输和 peer 清理路径。共享后，A 读取完成只能释放 A 的 lease，不能注销仍被 B 读取的 segment。某条 lane 关闭也不能把同一 region 的其他 lease 一起清掉。</p>
+<p>缓存应以 task kind、task identity、实际文件实例／generation、范围和权限等作为 key，身份从打开映射的同一个 fd 获取，避免只按路径查询再打开文件的竞态。同 key 并发 miss 要合并注册；淘汰必须先拒绝新 lease，不能仅检查一次引用数后立即注销。</p>
+<p>共享注册的物理 source 字节只计一次，各 peer 的活跃 lease 另做准入；否则会重复计算物理内存或失去 per-peer 控制。region 重叠、从单片升级为大 region、idle pool 与 quarantine 都要纳入同一预算。[建议方案]</p>
+<h3>7.3 调整协议与 Child READ 偏移</h3>
+<p>现有 READ v5 以 piece-sized source 为基础。region 模式必须区分 segment length、piece length、piece 在 segment 内的 remote offset，以及 segment generation 与 transfer identity；校验所有边界和整数溢出，避免读到相邻内容。</p>
+<p><code>ReadDone</code> 应结束本次传输 lease，而不是每次都撤销共享 source。注册缓存的淘汰单独执行撤权。协议版本和能力协商要明确，不能让 v5 对端把 region 长度当成 piece 长度。[建议方案；参见已有候选实现]</p>
+<h3>7.4 Storage GC 必须知道映射和注册何时真正结束</h3>
+<p>当前 <code>Storage::delete_task</code> 会删元数据、piece 元数据、文件和 cache；<code>map_upload_piece</code> 中上传计数在映射返回时就结束，不能代表远端授权整个存活期。单纯把 mmap 放进长期 HashMap，会绕开原有短期上传计数。[R10]</p>
+<p>Linux unlink 后，已有映射通常仍引用旧文件，所以“路径删除成功”不等于磁盘空间和注册内存已经回收。GC 若按逻辑删除量判断空间充足，就可能持续偏离实际容量；同路径重建还要区分新旧 inode/generation。</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" width="1280" height="844" viewBox="0 0 1280 844" role="img" aria-label="图 5  建议的长期 source 缓存与 Storage GC 协调">
+<defs><marker id="arrow-05-gc-sequence" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke"/></marker></defs>
+<style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei","WenQuanYi Micro Hei",sans-serif}</style>
+<rect width="1280" height="844" fill="white"/>
+<text x="36" y="43" text-anchor="start" fill="#334155" font-size="25" font-weight="700"><tspan x="36" dy="0">图 5  建议的长期 source 缓存与 Storage GC 协调</tspan></text>
+<rect x="70" y="67" width="260" height="56" rx="6" fill="#edf2f7" stroke="#cad5e2"/>
+<text x="200" y="101" text-anchor="middle" fill="#334155" font-size="20" font-weight="600"><tspan x="200" dy="0">Storage GC</tspan></text>
+<line x1="200" y1="123" x2="200" y2="774" stroke="#c4ceda" stroke-dasharray="6 6"/>
+<rect x="510" y="67" width="260" height="56" rx="6" fill="#edf2f7" stroke="#cad5e2"/>
+<text x="640" y="101" text-anchor="middle" fill="#334155" font-size="20" font-weight="600"><tspan x="640" dy="0">注册缓存与 owner</tspan></text>
+<line x1="640" y1="123" x2="640" y2="774" stroke="#c4ceda" stroke-dasharray="6 6"/>
+<rect x="950" y="67" width="260" height="56" rx="6" fill="#edf2f7" stroke="#cad5e2"/>
+<text x="1080" y="101" text-anchor="middle" fill="#334155" font-size="20" font-weight="600"><tspan x="1080" dy="0">Child 与硬件</tspan></text>
+<line x1="1080" y1="123" x2="1080" y2="774" stroke="#c4ceda" stroke-dasharray="6 6"/>
+<text x="14" y="175" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">1</tspan></text>
+<text x="420.0" y="157" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="420.0" dy="0">retire 指定 task 文件代次</tspan></text>
+<line x1="200" y1="194" x2="640" y2="194" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-05-gc-sequence)"/>
+<text x="14" y="244" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">2</tspan></text>
+<rect x="498" y="213" width="284" height="55" rx="5" fill="white" stroke="#334155"/>
+<text x="640" y="234" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="640" dy="0">标记 retiring 拒绝新 lease</tspan></text>
+<text x="14" y="313" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">3</tspan></text>
+<text x="860.0" y="295" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="860.0" dy="0">在途读取完成并释放 lease</tspan></text>
+<line x1="1080" y1="332" x2="640" y2="332" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-05-gc-sequence)"/>
+<text x="14" y="382" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">4</tspan></text>
+<text x="860.0" y="364" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="860.0" dy="0">满足 drain 条件并撤销授权</tspan></text>
+<line x1="640" y1="401" x2="1080" y2="401" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-05-gc-sequence)"/>
+<text x="14" y="451" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">5</tspan></text>
+<text x="860.0" y="433" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="860.0" dy="0">按已验证契约确认撤权</tspan></text>
+<line x1="1080" y1="470" x2="640" y2="470" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-05-gc-sequence)"/>
+<text x="14" y="520" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">6</tspan></text>
+<rect x="498" y="489" width="284" height="55" rx="5" fill="white" stroke="#b42318"/>
+<text x="640" y="510" text-anchor="middle" fill="#b42318" font-size="17" font-weight="400"><tspan x="640" dy="0">失败则保留 backing 与预算</tspan></text>
+<text x="14" y="589" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">7</tspan></text>
+<rect x="498" y="558" width="284" height="55" rx="5" fill="white" stroke="#334155"/>
+<text x="640" y="579" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="640" dy="0">成功才释放 segment 与 mmap</tspan></text>
+<text x="14" y="658" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">8</tspan></text>
+<text x="420.0" y="640" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="420.0" dy="0">返回可删除或延期回收结果</tspan></text>
+<line x1="640" y1="677" x2="200" y2="677" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow-05-gc-sequence)"/>
+<text x="14" y="727" text-anchor="start" fill="#748094" font-size="15" font-weight="400"><tspan x="14" dy="0">9</tspan></text>
+<rect x="58" y="696" width="284" height="55" rx="5" fill="white" stroke="#334155"/>
+<text x="200" y="717" text-anchor="middle" fill="#334155" font-size="17" font-weight="400"><tspan x="200" dy="0">获独占删除许可后回收文件</tspan></text>
+<text x="36" y="814" text-anchor="start" fill="#64748b" font-size="16" font-weight="400"><tspan x="36" dy="0">建议流程。撤权失败走保留分支，不继续释放；删除准入与获取映射必须共同防止竞态。</tspan></text>
+</svg><figcaption>图 5 长期注册缓存需要的 GC 协调</figcaption></figure>
+<p>图 5 是建议流程，不是两个基准当前都已实现的能力。GC 与获取新 lease 必须通过同一删除／保活协议协调，防止 retiring 与新映射并发穿透。任务可先逻辑删除、物理回收延期，但 scheduler 状态、磁盘回收统计和重试语义需要一致。</p>
+<h3>7.5 不确定撤权必须保留资源并限制新准入</h3>
+<p>当 active lease 未 drain、注册结果不确定或撤权失败时，缓存项必须保持禁止新访问，并保留 native owner、backing 与预算；不能为了完成 GC 而提前归还池槽位。需有重试、quarantine 水位、拒绝准入与业务 fallback，避免等待资源无限扩张。</p>
+<p>还应明确 shutdown 是否等待传输结束、何时返回未完成回收，以及进程异常退出的清理责任。现有 <code>providerRevocationValidated</code> 前提仍然有效；采用长期缓存不会消除它。</p>
+<h3>7.6 保持 Storage 边界清楚</h3>
+<p>建议由注册管理层统一持有 segment、mmap、generation、lease 与预算；Storage 提供不可变范围保活和 retire 协议，业务层继续按 piece 调度、校验和提交。这样可以避免让 Storage 到处调用 URMA native API，但生命周期协调不能省略。</p>
+<h2 id="section-8">8 方案选择和实施顺序</h2>
+<table>
+<thead>
+<tr>
+<th>选择</th>
+<th>收益预期</th>
+<th>前提与成本</th>
+<th>建议</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>保留 SEND/RECV</td>
+<td>复用成熟 TX/RX 注册池、窗口流式消费</td>
+<td>Parent 搬运和每窗口 credit 开销；仍需完整 CQE 与池回收</td>
+<td>作为同负载 A/B 参照，不预判输赢</td>
+</tr>
+<tr>
+<td>保留单 piece READ</td>
+<td>授权范围小、预算与传输归属明确；mmap 可省 source staging copy</td>
+<td>重复上传反复注册；整 piece destination 占用</td>
+<td>保持基线并完成目标 provider 验证</td>
+</tr>
+<tr>
+<td>增加热点 region 注册缓存</td>
+<td>多片／多 Child 复用注册，控制保留范围</td>
+<td>第 7 节的共享资源、GC、协议和授权改造</td>
+<td>优先评估的优化方向</td>
+</tr>
+<tr>
+<td>整文件长期注册</td>
+<td>完整文件内注册复用最大</td>
+<td>容量、pin、未完成范围、授权和 GC 粒度最粗</td>
+<td>仅用于稳定且高复用的文件，作为特定策略</td>
+</tr>
+<tr>
+<td>固定授权 source pool 换内容</td>
+<td>避免重新注册</td>
+<td>旧凭证与在途读取可访问新内容</td>
+<td>不作为当前设计</td>
+</tr>
+</tbody>
+</table>
+<p>建议顺序：</p>
+<ol>
+<li>固定软件、provider 和硬件组合，验证注册、READ、取消、旧 token、地址重用和撤权契约；分别观测 SEND TX/RX 回收与 READ source/destination 回收。</li>
+<li>在相同 piece size、并发、缓存温度、mmap 和预算下对比 SEND/RECV 与单 piece READ。报告端到端下载和 Storage 提交耗时，单独拆出注册、拷贝、credit、READ/SEND CQE 和落盘成本。</li>
+<li>若重复注册是主瓶颈且存在热点复用，再评估 region；与单片比较注册次数、命中率、P95/P99、source 字节峰值、retained/quarantine 和 GC 延期。</li>
+<li>仅在完整文件稳定、高命中且预算有余量时评估整文件；不要直接把两边默认参数当作公平测试条件。</li>
+</ol>
+<p>READ 基准当前默认总字节预算为 32 GiB，source/destination 各 16 GiB，per-peer 两方向各 8 GiB，quarantine 为 1 GiB；这些是配置上限，不是已测得的最优值。单 WR 软件上限为 <code>u32::MAX</code>，实际还受双方 provider 和 piece 大小约束。AgentENV 默认发布 256 个 segment、导入 1024 个，缺少等价字节预算。[R9][A3]</p>
+<p><strong>管理层决策口径：先按业务复用率选择注册策略，再统一安全回收和预算机制。不能用 AgentENV 当前代码更少，证明长期整文件注册更容易做到正确；也不能仅因 READ 是单边访问，就认定它一定比 SEND/RECV 更快。</strong></p>
+<h2 id="section-9">9 已有 Region 候选方案的定位</h2>
+<p>目录中已有 <a href="../03-implementation/rm-read/urma-read-piece-region.md">RM READ Piece Region 原型</a>，描述独立分支 <code>urma-read-piece-region</code> 的 DFUR v6、共享 lease、按需连续 piece region 和 GC 延期机制。</p>
+<p>它与本文建议的问题清单相关，可以作为下一阶段候选方案参考；<strong>不属于本次 <code>urma-rm-read-only-cleanup</code> 基准</strong>。该说明自身标明尚缺 Region 真机正确性、撤权竞态和性能验证，本次不将其离线测试结果当作本基准或目标硬件的验证结论。</p>
+<h2 id="section-10">附录 代码证据与复核入口</h2>
+<p>以下为仓库内路径及函数名，定位以第 2 节固定提交为准。Dragonfly 两分支有同名文件，不能用当前工作区文件替代 SEND 基准；可执行 <code>git show &lt;commit&gt;:&lt;path&gt;</code> 复核。</p>
+<h3>Dragonfly SEND/RECV</h3>
+<ul>
+<li><strong>S1</strong> <code>dragonfly-client-storage/src/server/urma.rs</code>：<code>PieceSource::fill</code>、<code>handle_piece</code>、<code>open_piece_source</code>；mmap 到 TX lease 的复制与窗口发送。</li>
+<li><strong>S2</strong> <code>dragonfly-client-storage/src/urma/session.rs</code>：<code>receive_next_window_registered</code>、<code>send_next_registered_window</code>、<code>finish_piece</code>；RECV 预投、RecvPosted、credit、SEND CQE 和 Done。</li>
+<li><strong>S3</strong> <code>dragonfly-client-storage/src/urma/ffi/shim.c</code>：<code>dfurma_segment_create</code> 的 <code>URMA_ACCESS_LOCAL_ONLY</code> 和 token policy。</li>
+<li><strong>S4</strong> <code>dragonfly-client-storage/src/urma/{rendezvous,transfer,buffer}.rs</code>：DFUR <code>VERSION=4</code>、<code>RoutingToken</code>、<code>TxWindowLease</code>、<code>RegisteredRxWindowLease</code> 和池内状态。</li>
+<li><strong>S5</strong> <code>dragonfly-client-storage/src/client/urma.rs</code>：<code>UrmaStreamReader</code>、<code>handle_download</code>、最后窗口 Done gate、消费者退出后 abort；<code>src/content_linux.rs</code> 中注册窗口消费、CRC/pwritev 与 recycle。</li>
+</ul>
+<h3>Dragonfly READ</h3>
+<ul>
+<li><strong>R1</strong> <code>dragonfly-client-storage/src/client/urma_read.rs</code>：persistent lane、<code>UrmaReadPieceLease</code>、单传输 deadline、transfer identity；当前 <code>metadata_generation</code> 跟随 transfer id，不是 Storage 独立内容版本。</li>
+<li><strong>R2</strong> <code>dragonfly-client-storage/src/urma/read_protocol.rs</code>：<code>READ_DFUR_VERSION=5</code>、<code>ReadCapability::with_provider_limit</code>、<code>ReadSegmentOffer</code> 及 Parent/Child 状态机。</li>
+<li><strong>R3</strong> <code>dragonfly-client-storage/src/urma/read_transfer/child.rs</code>：<code>drive_reads_with</code>、<code>drain_read_child_for_lease</code>、<code>publish_read_child_lease</code>、ReadDone/Done。</li>
+<li><strong>R4</strong> <code>dragonfly-client-storage/src/server/urma.rs</code>、<code>src/urma/ffi/read/source.rs</code>、<code>src/urma/ffi/shim.c</code>：piece source、页对齐直接注册、reader 对齐复制、READ-only/PLAIN_TEXT、provider gate 和 unregister/release 分界。</li>
+<li><strong>R5</strong> <code>dragonfly-client-storage/src/{lib,content_linux}.rs</code>：<code>download_piece_from_parent_finished_urma_read_lease</code>、<code>write_read_lease_to_path</code>，消费后 recycle 和 metadata 提交。</li>
+<li><strong>R6</strong> <code>dragonfly-client-storage/src/urma/read_transfer/parent.rs</code>：<code>publish_and_wait_read_done</code>、<code>revoke_and_finish</code>；ReadDone 不自动等于外部撤权证明。</li>
+<li><strong>R7</strong> <code>dragonfly-client-storage/src/urma/{read_registry,read_child_owner,read_source_owner}.rs</code>：预算、uncertain post、pending WR、retained/quarantine、UnregisterPermit、SourceRevoked。</li>
+<li><strong>R8</strong> <code>dragonfly-client-storage/src/urma/destination_pool.rs</code>：<code>ReadBufferPool::take</code>、<code>put</code>、<code>shrink_to</code>；空闲注册池的预算与失败保留。</li>
+<li><strong>R9</strong> <code>dragonfly-client-config/src/dfdaemon.rs</code>：<code>UrmaReadServer</code> 和 <code>default_urma_read_*</code>；软件 maxReadSize、预算、在途上限、source workers 和 Storage 并发。</li>
+<li><strong>R10</strong> <code>dragonfly-client-storage/src/{lib,content_linux,content}.rs</code>：<code>map_upload_piece</code>、<code>delete_task</code>、<code>map_path_range</code>、<code>MappedPiece</code>；上传计数结束点、按 offset 写 piece 和文件删除。</li>
+</ul>
+<h3>AgentENV</h3>
+<ul>
+<li><strong>A1</strong> <code>src/p2p/{transport,types,mod}.rs</code>：artifact 抽象、发布源和后端装配。</li>
+<li><strong>A2</strong> <code>src/p2p/urma/transport.rs</code>：文件整段 mmap 发布、<code>remote_chunk_stream</code>、Bytes 复制、<code>unpublish</code> 与 shutdown 顺序。</li>
+<li><strong>A3</strong> <code>src/p2p/{config.rs,urma/segment.rs}</code>：256/1024 默认条目数、无单段和发布总字节预算、LRU 与 backing 分离。</li>
+<li><strong>A4</strong> <code>src/p2p/urma/{catalog,rm,ops}.rs</code>：SEND/RECV catalog、逐 WR 等待、RW/ATOMIC 注册、TokenValue=0 且未启用其校验。</li>
+<li><strong>A5</strong> <code>src/p2p/urma/segment.rs</code>：<code>RemoteSegmentCache::get_or_import</code> 返回复制 handle；LRU/unregister 忽略错误，缺少在途 lease。</li>
+</ul>
+<h3>UMDK</h3>
+<ul>
+<li><strong>U1</strong> <code>src/urma/lib/urma/core/include/{urma_api,urma_provider}.h</code>：segment/token API 和 provider 操作表；未提供 segment TokenValue 原地更新入口。</li>
+<li><strong>U2</strong> <code>src/urma/hw/udma/{udma_u_segment,udma_u_tid}.c</code>：grant、pin、ungrant、注销错误语义、TokenID table mode。</li>
+<li><strong>U3</strong> <code>src/urma/hw/udma/{udma_u_jfs,udma_u_jfc}.c</code>：SEND_INVALIDATE 与 <code>ummu_free_tid</code> 路径；不等于独立池槽位 token 轮换。</li>
+</ul>
+<p>本文未新增目标硬件性能或撤权实验结论；性能取舍属于待验证的方案判断。SVG 图可离线展示，配套 HTML 内嵌全部图形，可直接浏览或打印；Markdown 用于后续评审修订。</p>
+<footer>图形全部内嵌，无需网络。正文代码证据按指定提交复核。</footer></main></body></html>

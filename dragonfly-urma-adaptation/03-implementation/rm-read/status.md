@@ -108,3 +108,7 @@ maxReadSize 默认从 1 MiB 提到 wire u32 上限，省略字段时按 Piece �
 ## 2026-10-14：WR credit不足改为等待（`d79c69c`）
 
 修复暂时共享WR额度不足导致Piece失败：新增Blocked/partial post、等待ID和跨peer CQE通知，0提交不自唤醒，保留deadline/取消/drain/shutdown。默认maxOutstandingPerPeer升为64，新增maxOutstandingPerPiece=8，实际peer额度按有效JFS裁剪。Native拒绝/不确定继续fail closed。Storage完整243 passed/1 ignored、Config7 passed、Client策略8 passed、两种Client构建及fmt/diff通过。包含此前Storage观测修改，未真机验证。见 [WR credit背压](./urma-rm-read-wr-backpressure.md)。
+
+## 2026-10-15：B7 当前 READ-only 验证准备（尚未提交）
+
+工具 read profile 已对齐 `urma-rm-read-only-cleanup` 及当前预算/WR默认，支持 sourceWorkers 和 maxOutstandingPerPiece，新增9个自动WR/背压/线程池case。Storage blocking排队字段已接入汇总，工具测试128 passed；未运行真机。下一步先以workers0完成冒烟和低额度背压，再做注册探针及workers0/1/2/4产品对照。详见工具仓库 `urma-b7/README.md` 的“当前 READ-only 验证”和[本月台账](./worklog-2026-10.md)。

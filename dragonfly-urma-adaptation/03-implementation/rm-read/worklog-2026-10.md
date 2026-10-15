@@ -180,3 +180,11 @@
 - 本地容量不足返回Blocked，0/partial batch不隔离，不消耗已知阻塞时的WR身份；匹配CQE归还permit后通知等待Piece，包括跨peer全局额度。driver按accepted_bytes续传，0提交不自通知/忙循环，deadline与生命周期仍有效。
 - 新增8个Storage回归覆盖16Piece/8credits、跨peer唤醒、partial/zero post、取消/drain/shutdown、低JFS深度；配置测试覆盖两个窗口独立和范围。最终Storage243 passed/1 ignored，Config7 passed，Client策略8 passed，两种check无warning，fmt/diff通过。早期fixture中JFC深度与模拟设备不一致已修正，未改变真实JFC校验。
 - 此前Storage观测修改保留并经过完整回归；未改DFUR/nativeABI/GC/注册线程默认，未真机验证。B7仍覆盖peer256/read1MiB，新Piece窗口overlay未同步。代码于 2026-10-15 提交 `d79c69c`，配套文档随本轮提交，未 push。详见 [WR credit背压](./urma-rm-read-wr-backpressure.md)。
+
+## 2026-10-15：同步 B7 READ-only 配置及真机用例（尚未提交）
+
+- 工具仓库 `dragonfly-urma-tools/urma-b7` 的 read profile 改为 `urma-rm-read-only-cleanup`；READ 用例误用其它 profile 时明确报错。历史 RM/RC checkout 保留。
+- READ overlay 对齐代码 `d79c69c`：total/source/destination 32/16/16 GiB、per-peer 各8 GiB、quarantine 1 GiB、共享WR64、Piece窗口8、sourceWorkers=0、maxReadSize软件上限4294967295B。显式覆盖源 YAML 旧值，不再注入 SEND/RECV 弃用参数；旧64MiB/CC16小预算 case 补 per-peer 各2 GiB。
+- 新增9个case：32/64MiB Piece × CC1/16自动READ大小；32MiB/CC16/read4MiB下共享credit1/8背压；相同默认基线下sourceWorkers1/2/4。workers0复用自动32MiB/CC16基线。均为1GiB、预热1次、测量3次，历史case保留。
+- B7阶段汇总与归因表加入CRC/pwrite blocking线程池排队字段，旧日志缺字段不算零耗时样本；README记录执行顺序和参数。用例不自动注入取消/断连/shutdown，尚不覆盖长时间大文件或8节点稳定性。
+- 本地工具测试128 passed，diff检查通过；未连接真机、未修改历史provider PASS记录、未提交或push。真机执行前仍需核对目标栈、inventory和二进制；注册探针后再开启产品线程池对照。
