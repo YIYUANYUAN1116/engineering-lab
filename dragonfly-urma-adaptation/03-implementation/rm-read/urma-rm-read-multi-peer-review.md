@@ -1,6 +1,6 @@
 # 多节点 RM READ 限制与 Storage 观测补齐
 
-日期：2026-10-14。基于 `aedd863`。用户接受先补 Storage 观测，并要求审查 1→7/7→1 并发连接。本轮观测代码和文档尚未提交；准入/线程模型不改。
+日期：2026-10-14。基于 `aedd863`。用户接受先补 Storage 观测，并要求审查 1→7/7→1 并发连接。观测代码已于 2026-10-15 提交 `4d77738`；本次原始审查未调整准入/线程模型，后续 WR 背压修复见文末。
 
 ## Storage 观测实施
 
@@ -64,3 +64,7 @@ ReadWrCredits::acquire（wr_admission.rs）
 后续真机验证至少包括 1→7、7→1、混合双向、同 Parent 多任务、不同 Piece/provider WR 大小、单 peer 断开和 endpoint 错误；报告各 peer 成功率/fallback/retained、shared WR occupancy、注册/Storage queue 和整体吞吐。当前结论为代码边界审查，不是多节点硬件门禁。
 
 日志：/tmp/urma-storage-observation-tests.log、/tmp/urma-storage-observation-check.log。
+
+## 后续修复（2026-10-14，代码提交 `d79c69c`）
+
+上文是修复前的历史审查：共享credit默认8和耗尽失败已按用户授权修复，当前默认共享64、每Piece独立窗口8，额度不足等待CQE通知并受deadline/生命周期约束。修复实现与回归见 [WR credit背压](./urma-rm-read-wr-backpressure.md)。其它连接、预算和共享endpoint限制保留。

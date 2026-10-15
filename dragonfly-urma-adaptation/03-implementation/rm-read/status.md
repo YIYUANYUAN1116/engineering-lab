@@ -101,6 +101,10 @@ R1–R4 已修复：关闭失败保留 handle/预算，资源结果和 transfer 
 
 maxReadSize 默认从 1 MiB 提到 wire u32 上限，省略字段时按 Piece 剩余长度和两端 provider 上限提交；显式软件上限仍生效。修复 provider 上限仅在 native import 限制、未进入握手/driver 的缺口，Fabric 复制设备 READ 上限，Client/Parent/harness 广告前 clamp。DFUR v5、完整 Piece 注册和预算不变。Config 6 passed、Storage URMA 相关 124 passed/1 ignored、Client 策略 8 passed，URMA Client check、fmt/diff 通过。实现代码已提交 `aedd863`，配套文档随本轮提交，未 push；未真机验证，详见 [自动 READ WR 大小](./urma-rm-read-auto-wr-size.md)。
 
-## 2026-10-14：Storage 观测与多节点限制复核（尚未提交）
+## 2026-10-14：Storage 观测与多节点限制复核（`4d77738`）
 
 补充 CRC/pwrite blocking 队列时间，pwrite_calls 改为实际 helper 返回次数，保持生命周期和写入并行。content_linux 25 passed，URMA Client check、fmt/diff 通过。1→7/7→1 无一对一硬限制，但每 lane 默认8个 WR credit 由全部 Piece 共享，耗尽走失败/隔离路径而非等待，可能影响CC16；连接/每lane transfer默认各64、endpoint/JFS/owner和内存/Storage进程共享。优先建议修 WR 背压再做多节点性能测试。详见 [多节点与 Storage 观测](./urma-rm-read-multi-peer-review.md)。
+
+## 2026-10-14：WR credit不足改为等待（`d79c69c`）
+
+修复暂时共享WR额度不足导致Piece失败：新增Blocked/partial post、等待ID和跨peer CQE通知，0提交不自唤醒，保留deadline/取消/drain/shutdown。默认maxOutstandingPerPeer升为64，新增maxOutstandingPerPiece=8，实际peer额度按有效JFS裁剪。Native拒绝/不确定继续fail closed。Storage完整243 passed/1 ignored、Config7 passed、Client策略8 passed、两种Client构建及fmt/diff通过。包含此前Storage观测修改，未真机验证。见 [WR credit背压](./urma-rm-read-wr-backpressure.md)。

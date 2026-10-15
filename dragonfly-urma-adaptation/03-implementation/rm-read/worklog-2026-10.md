@@ -172,4 +172,11 @@
 
 - 用户接受先补观测：新增 digest_blocking_queue_ns / pwrite_blocking_queue_ns，分别从 blocking 提交到 worker 开始；pwrite_admission_ns保持独立，pwrite_calls使用实际helper次数。无新逐WR日志或生命周期变化，B7汇总字段未扩展。
 - 审查1→7/7→1：支持多lane，进程共享owner/endpoint/JFS/CQ、预算和Storage；连接与每lane transfer默认分别受64限制。发现per-peer共享WR默认8，耗尽按Rejected→Piece失败/隔离→fallback处理，不是可等待背压；CC16或分块Piece存在触发条件。仅校正配置注释，未改行为。
-- content_linux 25 passed，Client URMA check无warning，fmt/diff通过；未真机。代码及文档未提交。用户要求社区PR前移除实验埋点仍适用。见 [多节点与Storage观测](./urma-rm-read-multi-peer-review.md)。
+- content_linux 25 passed，Client URMA check无warning，fmt/diff通过；未真机。观测代码于 2026-10-15 提交 `4d77738`，配套文档随本轮提交，未 push。用户要求社区PR前移除实验埋点仍适用。见 [多节点与Storage观测](./urma-rm-read-multi-peer-review.md)。
+
+## 2026-10-14：修复共享WR额度背压，拆分Piece窗口
+
+- 用户授权修额度不足失败，并指出默认8保守：共享额度改64，新增每Piece窗口默认8；Runtime使用独立窗口校验Child，JFS实际容量裁剪peer额度。
+- 本地容量不足返回Blocked，0/partial batch不隔离，不消耗已知阻塞时的WR身份；匹配CQE归还permit后通知等待Piece，包括跨peer全局额度。driver按accepted_bytes续传，0提交不自通知/忙循环，deadline与生命周期仍有效。
+- 新增8个Storage回归覆盖16Piece/8credits、跨peer唤醒、partial/zero post、取消/drain/shutdown、低JFS深度；配置测试覆盖两个窗口独立和范围。最终Storage243 passed/1 ignored，Config7 passed，Client策略8 passed，两种check无warning，fmt/diff通过。早期fixture中JFC深度与模拟设备不一致已修正，未改变真实JFC校验。
+- 此前Storage观测修改保留并经过完整回归；未改DFUR/nativeABI/GC/注册线程默认，未真机验证。B7仍覆盖peer256/read1MiB，新Piece窗口overlay未同步。代码于 2026-10-15 提交 `d79c69c`，配套文档随本轮提交，未 push。详见 [WR credit背压](./urma-rm-read-wr-backpressure.md)。
