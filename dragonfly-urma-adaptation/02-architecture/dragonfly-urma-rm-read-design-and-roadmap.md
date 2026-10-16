@@ -4,6 +4,8 @@
 
 > `urma-read-piece-region`（`c9a7411`）按用户接受的同 task 读取授权实现按需多 Piece Region，硬件 token 可读取整个 Region；Piece 仍作为调度与校验单位。该候选分支的 DFUR READ v6、共享租约、预算、撤权与 GC 生命周期以 [Piece Region 原型说明](../03-implementation/rm-read/urma-read-piece-region.md)为准，实施与离线验证见 [10 月台账](../03-implementation/rm-read/worklog-2026-10.md)。下文的 exact-Piece Segment/独立撤权描述适用于原基线；Region 尚未完成真机验证，默认仍为单 Piece。
 
+> 2026-10-16：后续演进转向SEND/RECV控制消息、piece/cached统一注册策略与Dragonfly/AgentENV公共Rust库，见[新架构提案](./dragonfly-agentenv-urma-shared-library-design.md)。下文TCP控制面与逐Piece注册仍描述原基线，新方案尚未实施。
+
 ## 0. 文档目的
 
 本文基于当前 `urma-read-prototype` 分支，整理 Dragonfly P2P 使用 URMA Reliable Message（RM）和

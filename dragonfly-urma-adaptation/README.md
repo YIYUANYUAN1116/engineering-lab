@@ -1,6 +1,10 @@
 # Dragonfly URMA 适配文档
 
-更新时间：2026-10-10。本目录把源码背景、当前架构、实现状态、真实 Provider 数据与历史材料分开。引用技术结论时先核对模式（RC SEND/RECV、RM SEND/RECV、RM READ）、分支、日期、拓扑和实验条件。
+更新时间：2026-10-16。本目录把源码背景、当前架构、实现状态、真实 Provider 数据与历史材料分开。引用技术结论时先核对模式（RC SEND/RECV、RM SEND/RECV、RM READ）、分支、日期、拓扑和实验条件。
+
+## 2026-10-16 后续架构提案
+
+[SEND/RECV控制、统一注册缓存与Rust公共库方案](./02-architecture/dragonfly-agentenv-urma-shared-library-design.md)：控制消息迁移至URMA SEND/RECV，bulk继续READ；注册策略收敛为piece/cached，完整小文件作为单个Region，大文件按上限按需注册；接受GC集成并评估与AgentENV共用库。该方案尚未实施，配置为草案；不替代下表已实现基线的状态判断。
 
 ## 当前状态
 

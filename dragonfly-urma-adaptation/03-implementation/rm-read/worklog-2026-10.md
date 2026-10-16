@@ -188,3 +188,10 @@
 - 新增9个case：32/64MiB Piece × CC1/16自动READ大小；32MiB/CC16/read4MiB下共享credit1/8背压；相同默认基线下sourceWorkers1/2/4。workers0复用自动32MiB/CC16基线。均为1GiB、预热1次、测量3次，历史case保留。
 - B7阶段汇总与归因表加入CRC/pwrite blocking线程池排队字段，旧日志缺字段不算零耗时样本；README记录执行顺序和参数。用例不自动注入取消/断连/shutdown，尚不覆盖长时间大文件或8节点稳定性。
 - 本地工具测试128 passed，diff检查通过；未连接真机、未修改历史provider PASS记录、未提交或push。真机执行前仍需核对目标栈、inventory和二进制；注册探针后再开启产品线程池对照。
+
+## 2026-10-16：SEND/RECV控制、统一注册缓存与公共库架构提案
+
+- 用户暂停真机测试，与SE沟通后提出控制消息采用SEND/RECV、注册粒度可配置、接受Storage GC集成，并评估Dragonfly/AgentENV共用Rust库。
+- 根据后续确认，将file视为Region覆盖整个文件的特例，用户配置收敛为piece/cached和单注册范围上限；小文件完整稳定时整体注册，大文件按需有界Region，未完成范围退到可用Piece。配置和API尚为草案。
+- 文档放在02-architecture，记录控制RECV/队列额度、共享lease、预算、GC退休/撤权、公共库与项目适配器边界、分步实施及验证门禁；补入口和旧架构顶部的后续方向提示，历史源码比较保留。
+- 本轮仅文档，未修改业务代码或开展测试、未提交或push。见[公共库与注册缓存方案](../../02-architecture/dragonfly-agentenv-urma-shared-library-design.md)。
