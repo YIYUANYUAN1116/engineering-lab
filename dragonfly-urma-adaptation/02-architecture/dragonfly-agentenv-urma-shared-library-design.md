@@ -17,7 +17,7 @@
 - 配置只暴露 `piece / cached` 两种注册模式，不再要求用户区分 `file / region`。
 - `cached` 以 `maxRegionBytes` 为单个注册范围上限。文件不超过上限且内容完整稳定时，整体作为一个 Region；更大文件只注册被访问的 Region。
 - 同 task 的范围读取授权已由用户接受；不重新要求 exact-Piece 权限隔离。仍须隔离不同内容实例、处理未完成范围和退休撤权。
-- 用户接受 GC 耦合，允许建立 Storage 与注册缓存的正式生命周期接口；GC 不直接操作 native handle。
+- 用户后续确认Storage GC独立，不等待注册缓存清理；内容获取保证文件实例与完成范围，URMA Cache独立回收。
 - 公共库复用 URMA 资源、控制消息通道、READ、注册缓存与 lease。业务调度、内容身份、完成状态和落盘留在两项目适配层。
 - 当前环境由多人共享，用户要求暂停真机测试；本文不安排或启动实验，也不宣称性能收益已确认。
 
@@ -110,34 +110,15 @@ mmap 只保留文件映射，不代表注册内存没有驻留/pin成本。一�
 
 LRU/条目数只是辅助上限，必须有字节上限。缓存预算满时优先回收无活跃 lease 的项；注销/撤权失败继续占用资源和预算，不能先从账面删除再释放失败的 native backing。
 
-## 5. 生命周期与 Storage GC 契约
+## 5. 生命周期与 Storage GC 契约（2026-10-19修订）
 
-统一对象关系：一个注册对象拥有 backing、native Segment、generation 和物理预算；多个 TransferLease 引用它。lease 不是仅靠 Rust Arc 计数就能证明远端无访问，失败会话必须有单独的远端排空/撤权依据。
+用户确认Storage GC与URMA Cache独立，替代此前同步退休屏障。请求先经Storage取得已完成Piece的当前打开实例，再按实例和范围查询Cache。GC正常删除metadata、清理FD Cache、unlink，不调用Fabric、不等待Segment注销；已有请求持有旧文件和mmap，可在删除后继续完成。
 
-```mermaid
-flowchart TD
-    A[Storage提出退休或GC] --> B[禁止该内容实例的新lease]
-    B --> C[终结已有传输并处理不确定远端读取]
-    C --> D[注销并取得部署栈有效的撤权证明]
-    D --> E[释放backing与预算]
-    E --> F[Storage完成删除并计入回收空间]
-    C --> G[无法证明安全时延期并保留资源]
-    D --> G
-```
+Cache按(kind/Task、dev/inode、范围)隔离新旧文件；同一FD提供身份、范围检查和映射。引用持续覆盖注册、传输和退休。固定窗口内只注册已完成且未占用的范围，不把1–5升级为重叠的1–6；注册中及退休中范围同样占位，首版不主动合并。
 
-正常完成时，Child 退役本次 READ WR、结束对 import 的使用，再确认读取完成。Parent 释放本次 lease；cached 对象继续注册，不逐 Piece 注销。第一版保留业务完成 ACK；不能因为改用 SEND/RECV 或引入缓存，就直接照搬 AgentENV 省略全部完成协议。
+缓存凭证在缓存对象有效期间覆盖整个Region。正常完成只释放本次租约，cached继续注册；保留业务ACK。缓存自己发起idle/预算/unlink/磁盘压力淘汰；退休关闭新租约、处理已有访问，获得provider有效撤权并注销后才释放backing/预算。软件引用归零、ACK、EOF、timeout和token软件换代都不是独立撤权证明。
 
-缓存凭证在缓存对象有效期间覆盖整个 Region，包括它作为整文件的情况。关闭新 lease 只关闭软件准入，不能阻止旧 descriptor 的硬件读取；真正释放/复用 backing 前仍须完成有效撤权。取消、超时和EOF不单独构成远端读取结束证明，token/generation的软件更新也不等于撤权。
-
-Storage 与注册管理约定三个方向的接口（名字待定）：
-
-1. 获取稳定 backing：提供内容身份、已完成范围、映射/持有句柄及禁止覆盖/truncate的保活约束。
-2. 退休内容实例：阻止新获取，驱动 lease 终结与缓存淘汰，返回完成或延期状态。
-3. 确认回收：仅在安全释放后允许 GC 删除并计入回收空间。
-
-具体操作必须解决打开/注册与GC退休之间的竞态；例如由Storage发放共享保活许可，GC先建立退休屏障再取得独占删除许可。GC与native操作之间不持有Storage全局锁。外部unlink不等同于回收完映射和pin资源，内容覆盖/truncate则必须禁止或严格协调。
-
-正常、取消、连接断开、lost reply、注册结果不确定、native注销失败、shutdown都使用同一套资源保留规则。普通 unregister 返回成功是否等价于撤权完成，仍取决于部署provider契约；换控制通道或注册粒度不消除此前的验证前提。
+文件身份不是内容版本，仍须保证完成范围不被覆盖/truncate，并验证Piece metadata属于打开实例。hard link可能使unlink检测延迟；一个小Region也可能保留整个已删除大文件的磁盘占用。GC按Task长度累计的逻辑淘汰量不等于即时磁盘释放量，Cache需独立治理积压。完整方案、阶段实现与待验收项见[独立GC/Cache实施记录](../03-implementation/rm-read/urma-independent-gc-cache.md)。
 
 ## 6. Rust 公共库的职责
 

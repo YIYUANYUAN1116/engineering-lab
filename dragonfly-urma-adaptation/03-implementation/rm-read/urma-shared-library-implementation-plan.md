@@ -8,7 +8,7 @@
 
 - 数据继续使用READ；控制消息逐步从TCP迁入SEND/RECV。
 - 注册策略统一piece/cached，小文件整体注册是Region特例，大文件按单范围上限按需注册。
-- 接受Storage GC集成，保留跨Child共享、失败保留与安全撤权。
+- Storage GC与URMA Cache独立：请求先获取Storage当前文件实例再查缓存，GC不调用Fabric或等待native清理；保留跨Child共享、失败保留与安全撤权。
 - 先在Dragonfly落地并验证；待AgentENV明确接入时，再根据两个实际消费者评估共享范围。当前不承诺公共crate/API或跨项目迁移。
 
 顺序：**当前实现必需的生命周期契约 → source及lease → cached范围与GC → SEND/RECV控制**。代码先放在Dragonfly，使用已有配置和错误类型，不提前建立通用后端、多层trait或公共crate。sourceWorkers机制保留，可与缓存组合，当前默认仍为0。P6/P7仅为后续评估素材。
@@ -18,6 +18,13 @@
 ## 当前进度（2026-10-19）
 
 P1a已接入实际Parent逐Piece流程：明确SourceLease的身份、暴露、Child排空和guard释放，5个新增回归；Storage248 passed/1 ignored，Client两种构建通过。尚未解除物理source与peer的绑定、加入共享缓存或修改GC。见[首批实现记录](./urma-source-lease-implementation.md)。
+
+P1a代码已提交 `114c96a`，文档 `d8947ab`；后续P1b在注册表及现有Piece准入路径拆分物理/peer记账与退休门禁，Storage256 passed/1 ignored，两种Client构建通过，尚未提交。注册表多peer租约能力已离线验证，远端多transfer到缓存项的挂接、内容身份/范围/GC仍待接入。继续按当前项目实际需求实现，不提前抽公共库。
+
+
+P2a已将同FD身份/映射和FD保活接入现有mmap路径，实现固定窗口/不重叠范围选择器并新增9个离线回归；Storage265 passed/1 ignored，两种构建通过。选择器尚未接生产缓存，wire仍v5、生产仍逐Piece。GC方案按用户确认改为独立清理，详见[本批记录](./urma-independent-gc-cache.md)。本批与P1b尚未提交。
+
+P2b已实现私有ReadSourceCache owner核心并接ReadOwners worker结果/退休/清理/shutdown：原子占位、watch合并、原注册表预算、完整传输租约、异常保留。新增14回归，Storage279 passed/1 ignored，两种构建通过，尚未提交；cached Fabric命令、新Offer、取消guard及后台扫描仍未接入，当前生产仍逐Piece。见[缓存核心记录](./urma-source-cache-implementation.md)。
 
 ## 2. 可独立评审的实施批次
 
@@ -62,22 +69,24 @@ P1a已接入实际Parent逐Piece流程：明确SourceLease的身份、暴露、C
 - 正式引入registration.mode=piece/cached与maxRegionBytes；首版默认piece，1GiB仅为讨论示例，配置默认/范围在此批评审确定。
 - ≤上限且完整稳定的小文件作为一个Region；大文件访问到哪个范围才注册哪个，尾Region按实际长度。
 - 对不同Piece大小按完整Piece/页边界组成有界范围；未完成邻片不阻塞当前请求，退到可用Piece/更小完整范围。
+- 窗口边界固定并对齐本Task的Piece；已有范围不扩展，完成1–5后新增6只注册未覆盖部分。Registering/Retiring同样占位，首版不主动合并，选择与预留原子完成。
 - 显式处理不支持直接映射、内存backing、预算不足和单Piece超过单Segment上限；不静默超预算，也不把WR分块当作多Segment支持。
 - Offer明确segment长度、请求offset/length、内容generation与权限；双方握手协商版本及能力，Child检查溢出/边界，不能把Region长度当作destination分配长度。
 - cached正常完成协议释放本次lease，仍保留业务ACK；不在此批顺便省去全部完成握手。
 
 验收：小/大/尾文件、缺片、可变Piece长度、跨Region边界、非法offset与overflow、大小上限与budget退路、两端版本不兼容。若新协议也用于piece，两端同步升级，旧版本按显式不兼容处理，不冒充wire行为完全不变。
 
-### P4：接通GC退休屏障，完成cached生产接入
+### P4：独立回收与cached生产接入
 
-范围：普通/persistent/persistent-cache内容生命周期与注册缓存协调接口。
+范围：普通/persistent/persistent-cache的文件实例获取与URMA Cache独立后台回收。此版本替代旧GC退休屏障，见[独立GC/Cache方案](./urma-independent-gc-cache.md)。
 
-- Storage提供稳定backing许可；新获取与退休建立共同屏障，防止GC检查后又发布新Region。
-- GC停止该内容实例新lease，驱动缓存退休；活跃/不确定远端读取导致延期，安全撤权后才释放backing。
-- 删除完成前不将字节算成已回收空间；路径替换不能复用旧映射身份，覆盖/truncate须由稳定内容契约禁止或协调。
-- 对预算、lease、退休、延期原因有可观测状态，慢调用不持有Storage或Fabric全局锁。
+- 请求先经Storage获取已完成Piece与当前打开文件，再按文件实例/范围查询缓存；缓存不能绕过Storage按Task ID直接提供旧内容。
+- GC保持metadata删除/FD Cache清理/unlink，不等待lease或native清理，不新增GC到Fabric的强制调用链。已有打开实例可以继续传输，旧Source自行持有mmap/FD。
+- 缓存独立按idle、字节/条目预算、unlink和磁盘压力退休；先停止该项准入，已有租约排空并经有效撤权后才释放backing。失败保留预算和资源。
+- 小Region可能保留整个已删除文件的磁盘占用，注册预算不能替代磁盘保留治理；GC逻辑淘汰量不等于即时释放量。hard link导致nlink检测不覆盖所有业务删除，保留其它淘汰条件。
+- 审计Piece metadata与文件实例关联、删除失败/同Task重建及覆盖/truncate约束；需要的修正放在内容获取/创建路径，不让Storage等待native。慢调用不持有Storage或Fabric全局锁。
 
-验收：GC与miss/发布/lease完成竞态、不同task kind隔离、路径替换、GC重复重试、注销失败和shutdown。P2/P3可先离线测试，但P4完成前不发布cached为可用生产模式；不存在“先注册缓存、以后再补GC”的中间部署状态。
+验收：删除后同Task重建、open后unlink、注册中删除、范围占位/miss/租约竞态、三类Task隔离、hard link、注销失败、磁盘保留及shutdown。上述条件验证前不启用cached生产模式。后续如后台检测回收延迟不足，再单独评估加速通知。
 
 ### P5：SEND/RECV控制通道
 
@@ -131,3 +140,7 @@ P1a已接入实际Parent逐Piece流程：明确SourceLease的身份、暴露、C
 需在对应实现批次收敛：范围算法及非法组合、默认Region上限、控制队列拓扑和版本编码、GC延期语义。公共接口签名与crate边界延后。范围语义已明确，剩余事项可在设计评审中给出具体提案，不反复询问是否接受GC或task范围授权。
 
 后续社区PR仍需按[状态页约定](./status.md)提醒清理新增实验日志和性能埋点。
+
+## 2026-10-19：提交缓存基础并继续接入
+
+按用户要求提交P1b/P2a/P2b代码 `e9bdc2d`：物理/peer记账、文件实例保活、范围选择、缓存owner核心和worker交接。Storage279 passed/1 ignored，两种构建通过；未push。配套文档随本次提交。下一批继续Fabric命令、Region Offer与取消guard，当前仍逐Piece/TCP/DFUR v5，未启用生产cached。

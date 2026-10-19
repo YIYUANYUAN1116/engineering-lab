@@ -20,6 +20,10 @@
 
 新分支 `urma-cached-source` 基于 `d79c69c`。按用户要求先在Dragonfly实现，公共库不作为前置。Parent逐Piece流程已使用显式SourceLease，合并source身份/暴露状态/Child排空与清理guard；完整identity核对后才撤权，native安全释放后才解除guard。Storage248 passed/1 ignored，Client启用/禁用URMA的offline check、fmt/diff通过；未真机验证。物理source仍沿原owner/peer路径，cached/GC/SEND-RECV未实现。见[首批记录](./urma-source-lease-implementation.md)与[修订计划](./urma-shared-library-implementation-plan.md)。
 
+## 2026-10-19 P1b：注册表预算与退休关系（尚未提交）
+
+P1a已提交 `114c96a`，配套文档 `d8947ab`，未push。继续在注册表拆分物理Source预算和peer租约额度：Source为内部id-zero作用域，全局物理字节计一次，peer按独立lease记账；同步/worker逐Piece准入已使用该路径。多peer lease存在时，单peer drain不退休其它peer仍在用的source，native清理前必须通过额外lease检查。Storage256 passed/1 ignored，两种Client构建与fmt/diff通过；无真机。多transfer生产共享、缓存、GC与SEND/RECV尚未接入。详见[实现记录P1b](./urma-source-lease-implementation.md)。
+
 ## 已完成项
 
 - `urma-read-prototype` 以 RM + READ 作为 bulk data 路径，TCP 承担控制面；该分支不以 SEND/RECV 作为生产 bulk 路径。
@@ -124,3 +128,23 @@ maxReadSize 默认从 1 MiB 提到 wire u32 上限，省略字段时按 Piece �
 ## 2026-10-15：B7 当前 READ-only 验证准备（尚未提交）
 
 工具 read profile 已对齐 `urma-rm-read-only-cleanup` 及当前预算/WR默认，支持 sourceWorkers 和 maxOutstandingPerPiece，新增9个自动WR/背压/线程池case。Storage blocking排队字段已接入汇总，工具测试128 passed；未运行真机。下一步先以workers0完成冒烟和低额度背压，再做注册探针及workers0/1/2/4产品对照。详见工具仓库 `urma-b7/README.md` 的“当前 READ-only 验证”和[本月台账](./worklog-2026-10.md)。
+
+## 2026-10-19：独立GC/Cache方案与P2a基础（尚未提交）
+
+- 按用户确认调整方案：Storage正常删除，URMA独立保活/异步退休；请求先取得当前文件实例再查缓存，GC不调用Fabric、不等待native。旧同步GC屏障被替代，保留同inode不可覆盖和磁盘回收延迟约束。
+- 已将同FD取得dev/inode并创建mmap、FD保活、offset携带接入现有Parent mmap路径；三类Task删除后重建的旧映射保活与新身份隔离已离线验证。
+- 实现固定Piece对齐窗口和不重叠范围选择器：1–5后只新增6，未完成范围不注册，Registering/Retiring作为占位输入；选择器尚未接生产single-flight/缓存。
+- 新增9个回归，Storage265 passed/0 failed/1 ignored，两种Client构建无warning，fmt/diff通过。初次4个既有TCP测试因沙箱socket权限失败，放开本地socket后完整重跑通过。未真机、未提交、未push。
+- 当前生产仍逐Piece/TCP/DFUR v5；后台unlink检测、缓存共享租约、新Offer/配置和范围算法生产接入待下一批完成。详见[独立GC/Cache方案与本批实现](./urma-independent-gc-cache.md)。
+
+## 2026-10-19：P2b注册缓存owner核心与worker交接（尚未提交）
+
+- 实现私有ReadSourceCache：固定范围原子预留、同范围watch合并、所有中间/失败状态占位，首请求消失不取消注册。物理/peer预算继续复用原注册表，绑定注册表identity防止错表释放。
+- 共享lease绑定peer代次和完整传输identity，发布前取消释放本lease，发布后保留并关闭新准入；最后peer drain不自动退休共享Source。已有其它peer仍可完成，native调用前检查所有租约。
+- 接ReadOwners worker attach/reject/退休/清理及shutdown；失败/Pending/错证明保留范围和FD，晚到成功不重新Ready。owner规划使用打开时的长度快照，不执行文件系统调用。
+- 新增14个无硬件回归，Storage279 passed/0 failed/1 ignored，两种Client offline构建无warning，fmt/diff通过。未真机、未提交、未push。
+- 本批没有接生产cached Fabric命令、descriptor/token结果扇出、新Offer、取消guard、缓存配置或后台扫描；当前仍逐Piece/TCP/DFUR v5。详见[缓存核心实施记录](./urma-source-cache-implementation.md)。
+
+## 2026-10-19：提交缓存基础并继续接入
+
+按用户要求提交P1b/P2a/P2b代码 `e9bdc2d`：物理/peer记账、文件实例保活、范围选择、缓存owner核心和worker交接。Storage279 passed/1 ignored，两种构建通过；未push。配套文档随本次提交。下一批继续Fabric命令、Region Offer与取消guard，当前仍逐Piece/TCP/DFUR v5，未启用生产cached。

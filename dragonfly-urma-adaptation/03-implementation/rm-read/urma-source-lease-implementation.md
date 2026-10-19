@@ -1,6 +1,10 @@
 # Parent SourceLease 首批实现
 
+> 提交更新：P1b/P2a/P2b代码已合并提交 `e9bdc2d`，未push；下文“尚未提交”为实施当时记录。生产cached仍未启用。
+
 日期：2026-10-19。分支：`urma-cached-source`，基于 `d79c69c`。状态：首批P1a代码已提交 `114c96a`，配套文档随本轮提交；本轮没有真机验证。
+
+> 后续P1b已在同分支继续实现，尚未提交，详见文末。以下P1a范围描述对应提交 `114c96a`，不将其后的能力追溯算入该提交。
 
 ## 范围
 
@@ -49,3 +53,27 @@ source释放仍要求调用方声明的部署provider契约，普通ACK、EOF、
 ## 接下来
 
 继续完成P1剩余工作与P2：物理注册owner与传输lease的多对一关系、独立预算和关闭规则，再接入有界缓存、范围与GC。当前SourceLease是逐Piece路径的实际起点，不应据此宣称cached模式、共享Region或公共库已经实现。
+
+## 2026-10-19 P1b：物理注册与peer使用记账分离（尚未提交）
+
+P1a代码已提交 `114c96a`；配套方案、台账与性能归档已提交文档仓库 `d8947ab`，均未push。本节记录后续工作，不属于上述代码提交。
+
+### 已接入的变化
+
+- ReadOwnerRegistry中的物理Source使用内部id-zero作用域，不再使用首个Child的peer身份作为物理owner作用域。id0不能作为网络peer激活；wire descriptor、DFUR v5及lane ID不变。
+- Source entry维护独立的opaque租约ID、peer代次和使用字节。全局usage计物理注册一次，peer_usage计各自租约字节/条目；两者不要求求和相等。
+- 现有同步注册与worker注册通过原reserve入口自动完成“物理预算+初始专用Piece租约”的双重准入；peer租约不满足时，在native开始前撤销物理预留。现有逐Piece行为仍保留整Piece的peer charge，直到最终安全释放。
+- 注册表具备单物理Source、多peer lease的记账和退休规则。某个peer进入drain不会退休另一个活跃peer仍在使用的注册；旧lease不能释放新lease，peer ID仅在其旧租约归零后允许新代次。
+- 释放租约不释放native/backing/物理预算。idle注册可继续存在，GC/显式退休或shutdown后仍需经过既有provider证明才能真正reap。
+- 独立Piece路径的初始租约由原native释放证明一并收尾；其它租约未释放时，同步reap闭包执行前、worker清理派发前都返回SourceBusy，不能只在注销完成后检查。
+
+### 完成边界
+
+这是注册表和实际Piece准入路径的基础改动。尚未在生产中将多个远端transfer挂接到一个注册、未建立缓存key/内容generation/single-flight，也未提供cached配置、GC新接口或SEND/RECV。当前默认仍逐Piece注册。后续cached需要显式关联传输identity与opaque lease ID，并由缓存对象接管物理Source生命周期，不能把原Piece的退休动作直接当作共享lease释放。
+
+### 验证
+
+- 新增8个回归：物理与peer额度独立、共享时的peer drain/代次隔离、额外lease在native前阻止清理及失败保留、不同source/registry的lease身份隔离、租约准入失败回滚、idle保留与shutdown、lease序号不回绕、worker派发前检查。
+- Storage完整256 passed、0 failed、1 ignored；Client启用URMA/默认offline check通过，无warning；fmt/diff通过。未访问provider。
+- 完整回归发现拆分准入后destination可能先报Capacity再报QuarantineLimit，已恢复quarantine作为全局停止原因的原优先级，重跑完整通过，未改旧测试预期。
+- 日志：`/tmp/urma-source-accounting-full.log`、`/tmp/urma-source-accounting-client-check.log`、`/tmp/urma-source-accounting-default-check.log`。
