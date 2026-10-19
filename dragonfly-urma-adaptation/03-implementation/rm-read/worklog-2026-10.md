@@ -238,3 +238,39 @@
 ## 2026-10-19：提交缓存基础并继续接入
 
 按用户要求提交P1b/P2a/P2b代码 `e9bdc2d`：物理/peer记账、文件实例保活、范围选择、缓存owner核心和worker交接。Storage279 passed/1 ignored，两种构建通过；未push。配套文档随本次提交。下一批继续Fabric命令、Region Offer与取消guard，当前仍逐Piece/TCP/DFUR v5，未启用生产cached。
+
+## 2026-10-19：提交基础后继续P3a（后续改动尚未提交）
+
+- 已按用户要求提交基础代码 `e9bdc2d`、文档 `521fbc7`，均未push。
+- 后续READ升级v6：Offer新增Segment相对source_offset与piece_length，Child导入Region但按Piece分配/完成；补范围/溢出检查，明确拒绝v5。Discovery仍v4，TCP控制保持。
+- 新增Fabric/Runtime cached lease acquire/expose/release命令和ResourceReply/guard交接；发布前丢失只释放本租约，暴露后保留；释放回复丢失的旧guard不能影响新lease。新命令尚未被Parent调用。
+- 新增7个无硬件回归，Storage286 passed/0 failed/1 ignored，两种Client构建无warning、fmt/diff通过；未真机。后续改动尚未提交。
+- 尚未接cached注册、descriptor/token保存/扇出、Parent缓存发布与后台淘汰，生产仍逐Piece，未开放cached配置。详见[Region Offer与租约命令](./urma-region-offer-and-lease-commands.md)。
+
+## 2026-10-19：P3b cached 注册与 Parent 适配（尚未提交）
+
+- 接通缓存持有的同步/worker 注册任务、同 FD 映射、descriptor/token 保存后发布 Ready；首请求丢失不取消共享注册，结果丢失保留 ownerless reservation。
+- Parent 内部可发布 Region 中的单 Piece，正常/取消完成仅释放本次租约；不进入某条 lane 的独占物理 Source 清理台账。补注册等待前 peer generation 快照，防止 lane ID 复用误绑定。
+- 私有完成状态改用 FinishSource/PendingSourceCompletion；READ 仍 v6，TCP 保持。Storage **293 passed/0 failed/1 ignored**，两种 Client offline check 无 warning，fmt/diff 通过；无真机或性能结论。
+- 生产仍逐 Piece，未开放 cached 配置。下一批先做独立回收和 shutdown 在停止 worker 前清理，再审计 Storage 文件实例/完成范围，最后接配置与实际 server policy。
+- 代码基线 `e9bdc2d`、文档 `521fbc7`；P3a/P3b 尚未提交、未 push。详见 [cached 注册与 Parent 记录](./urma-cached-registration-and-parent.md)。
+
+## 2026-10-19：独立缓存回收与 shutdown（P3c，尚未提交）
+
+- 增加独立有界 FD scanner、空闲/已 unlink Region 退休、预算压力下单项 LRU 退休；Storage GC 无回调、无等待。缓存非空且空闲时定时 park，新命令立即 unpark，避免固定等待延迟。
+- 自动清理只接明确成功注册、已退休且全部租约/操作排空的 Source，并校验 providerRevocationValidated。不确定注册保留；普通清理失败有界重试，预算直到 native 安全释放才返回。
+- shutdown 改为清理缓存与晚到注册后才停止/join workers，未清空 owner/lifecycle 不报成功。内部 idle 420s、扫描 1s，暂未开放配置。
+- Storage **300 passed/0 failed/1 ignored**，两种 Client 构建无 warning，fmt/diff 通过，无真机。下一步是 Storage 文件实例/完成范围与 server policy；磁盘压力检测及占盘治理仍待接入。
+- 基线代码 `e9bdc2d`、文档 `521fbc7`；P3a/P3b/P3c 尚未提交、未 push。详见 [回收与 shutdown 实施记录](./urma-cache-maintenance-and-shutdown.md)。
+
+## 2026-10-19：普通 Task 文件生命周期与读取快照（P4a，尚未提交）
+
+- 增加普通 Task 创建/删除/快照的 per-Task gate 和取消安全交接；快照返回即解除 guard，GC 不等待 Fabric/native。metadata/content 用内部 Arc 支持后台生命周期操作。
+- 新内容发布清理残余 file/Piece/cache，包含 prepare 的 provisional metadata；完成内容缺失/几何变化拒绝重建，普通 create 改 create_new，Task metadata 删除失败保留内容。
+- 新内部快照返回同一打开实例的 FD、Piece 与目标固定窗口完成范围，每批最多 256 个 Piece ID，不按大 Task 全量扫描。Persistent/hardlink 尚未接入。
+- 新增 7 个无硬件回归，Storage **307 passed/0 failed/1 ignored**；两种 Client 构建无 warning、fmt/diff 通过。没有真机，P3a–P4a 未提交、未 push。
+- 生产 cached 仍关闭。下一步先补写入 FD/文件代次和完成 claim 校验、blocking pwrite 取消后排空，再接 server policy；详见 [Storage 快照记录](./urma-storage-file-snapshot.md)。
+
+## 2026-10-19：提交 P3a–P4a 后继续写入侧
+
+按用户要求提交代码 `ab7382b`：READ v6 Region Offer、cached 注册与 Parent 内部适配、独立回收/shutdown、普通 Task 文件生命周期与读取快照。Storage 307 passed/1 ignored，两种 Client 构建无 warning，fmt/diff 通过。配套文档随本批提交，均未 push。生产 cached 仍未启用；下一批处理写入实例/下载身份与完成提交，以及取消后的 blocking pwrite 排空。此前“未提交”为当时批次记录。

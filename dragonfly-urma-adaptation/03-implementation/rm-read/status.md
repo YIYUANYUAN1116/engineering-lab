@@ -2,6 +2,14 @@
 
 更新：2026-10-19。本页只记录当前判断。基线协议与权限边界见[RM READ 设计主文档](../../02-architecture/dragonfly-urma-rm-read-design-and-roadmap.md)，候选分支的 task 级授权与 Region 生命周期见 [Piece Region 原型](./urma-read-piece-region.md)；既有实验数据与口径见[历史 Provider 台账](../../04-performance/history/real-provider-performance-ledger.md)为准；逐批实现、命令和历史勘误见[9 月工作日志](./worklog-2026-09.md)与 [10 月实现台账](./worklog-2026-10.md)。
 
+## 最新提交（2026-10-19）
+
+P3a–P4a 代码已提交 `ab7382b`，307 passed/1 ignored，未 push。配套文档随本批提交。下面“未提交”为此前实施记录；生产 cached 仍关闭，继续写入侧生命周期适配。
+
+## 当前工作区补充（2026-10-19 P4a）
+
+缓存基础已提交 `e9bdc2d`（文档 `521fbc7`）。未提交的 P3a–P4a 已接 READ v6 Region Offer、缓存注册/Parent 内部适配、idle/unlink/预算压力回收与 shutdown，以及普通 Task 创建/删除/读取快照的协调。Storage GC 不等待 Fabric/native。生产仍逐 Piece，cached 配置未开放：写入文件代次与完成 claim、取消后的实际 pwrite 排空、Persistent 硬链接、实际 server policy 和磁盘压力治理待接。Storage **307 passed/1 ignored**，两种 Client 构建无 warning，未真机。详见 [最新实施记录](./urma-storage-file-snapshot.md)。下文旧版本和 P3 批次描述为历史记录。
+
 ## 社区 PR 前必须提醒：删除实验日志与数据埋点
 
 **用户约定（2026-10-12）：今后用户提出向社区/上游提交 PR 时，助手必须主动提醒：先删除我们为本次 URMA 适配、性能观测和实验额外加入的日志与数据埋点，再准备社区 PR。**
@@ -148,3 +156,11 @@ maxReadSize 默认从 1 MiB 提到 wire u32 上限，省略字段时按 Piece �
 ## 2026-10-19：提交缓存基础并继续接入
 
 按用户要求提交P1b/P2a/P2b代码 `e9bdc2d`：物理/peer记账、文件实例保活、范围选择、缓存owner核心和worker交接。Storage279 passed/1 ignored，两种构建通过；未push。配套文档随本次提交。下一批继续Fabric命令、Region Offer与取消guard，当前仍逐Piece/TCP/DFUR v5，未启用生产cached。
+
+## 2026-10-19：提交基础后继续P3a（后续改动尚未提交）
+
+- 已按用户要求提交基础代码 `e9bdc2d`、文档 `521fbc7`，均未push。
+- 后续READ升级v6：Offer新增Segment相对source_offset与piece_length，Child导入Region但按Piece分配/完成；补范围/溢出检查，明确拒绝v5。Discovery仍v4，TCP控制保持。
+- 新增Fabric/Runtime cached lease acquire/expose/release命令和ResourceReply/guard交接；发布前丢失只释放本租约，暴露后保留；释放回复丢失的旧guard不能影响新lease。新命令尚未被Parent调用。
+- 新增7个无硬件回归，Storage286 passed/0 failed/1 ignored，两种Client构建无warning、fmt/diff通过；未真机。后续改动尚未提交。
+- 尚未接cached注册、descriptor/token保存/扇出、Parent缓存发布与后台淘汰，生产仍逐Piece，未开放cached配置。详见[Region Offer与租约命令](./urma-region-offer-and-lease-commands.md)。

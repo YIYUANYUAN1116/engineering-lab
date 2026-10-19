@@ -69,3 +69,19 @@ Source/缓存在整个注册、使用、退休过程中持有文件和mmap。旧
 ## 7. 后续P2b进展
 
 owner侧原子占位/miss合并、共享租约与worker交接已离线实现；Storage279 passed/1 ignored，详见[注册缓存核心记录](./urma-source-cache-implementation.md)。生产Fabric/Offer/配置和自主清理尚未接通，不能据此宣称本方案已经全部上线。
+
+## 2026-10-19 后续P3a
+
+基础已提交代码 `e9bdc2d`、文档 `521fbc7`。后续未提交代码已升级READ wire v6并接Child偏移读取、Fabric租约命令和取消guard；生产cached注册/Parent发布/后台回收尚未实现。Storage286 passed/1 ignored。详见[新Offer与命令记录](./urma-region-offer-and-lease-commands.md)。
+
+## 2026-10-19 后续 P3b 更新
+
+cached 注册生产任务、descriptor/token 保存及 Parent 内部发布/租约完成适配已接通；补 peer generation 快照，防止注册等待后绑定复用的 lane ID。Storage 293 passed/1 ignored，两种 Client 构建通过。生产 cached 配置尚未开放，必须先完成独立回收、shutdown 在停止 worker 前清理和 Storage 文件实例/完成范围关联。详见 [P3b 实施记录](./urma-cached-registration-and-parent.md)；本文件此前“尚未实现”与计数为对应批次的历史记录。
+
+## 2026-10-19 后续 P3c 更新
+
+独立 idle/unlink/注册预算压力回收与 shutdown 顺序已接通；Storage GC 无 Fabric 回调或等待。Storage 300 passed/1 ignored。生产 cached 配置仍未启用，Storage 实例/完成范围与实际 server policy、磁盘压力治理尚待接入。详见 [回收与 shutdown 实施记录](./urma-cache-maintenance-and-shutdown.md)；本文件此前的未完成项为当时批次记录。
+
+## 2026-10-19 后续 P4a 更新
+
+普通 Task 创建/删除/打开快照的内部协调已接，快照返回 FD 与固定窗口内完成 Piece，GC 不等待 native；Storage 307 passed/1 ignored。写入 FD/文件代次与完成 claim、blocking pwrite 取消排空及 Persistent 硬链接尚未接入，生产 cached 仍关闭。详见 [Storage 文件快照记录](./urma-storage-file-snapshot.md)；此前未完成项为对应批次记录。

@@ -62,6 +62,18 @@ Storage完整279 passed、0 failed、1 ignored；Client启用URMA及默认offlin
 
 1. 新cached Fabric/Runtime命令保存descriptor/token，接worker与同步native注册，按watch结果为每个请求分配完整身份租约；缓存持有物理Source，不能把首请求ResourceReply丢失当作整个Source被遗弃。
 2. 每次租约的ResourceReply/guard处理发布前取消、expose命令取消和发布后保留；接现有Parent retained cleanup，避免关一个lane就注销其它peer共享Source。
-3. 新Region Offer与Child地址/范围检查及完成路径；同步升级版本并补兼容拒绝。完成后启用piece/cached配置，再接自主idle/unlink/磁盘压力清理。
+3. 新Region Offer与Child地址/范围检查及完成路径；同步升级版本并补兼容拒绝。完成后先接自主idle/unlink/磁盘压力清理和shutdown顺序，再启用piece/cached配置。
 
 上述生产调用链接通前，不能使用本批核心的离线测试结果宣称cached传输、多Child共享或GC后台清理已生产可用。
+
+## 2026-10-19 后续P3a
+
+基础已提交代码 `e9bdc2d`、文档 `521fbc7`。后续未提交代码已升级READ wire v6并接Child偏移读取、Fabric租约命令和取消guard；生产cached注册/Parent发布/后台回收尚未实现。Storage286 passed/1 ignored。详见[新Offer与命令记录](./urma-region-offer-and-lease-commands.md)。
+
+## 2026-10-19 后续 P3b 更新
+
+cached 注册生产任务、descriptor/token 保存及 Parent 内部发布/租约完成适配已接通；补 peer generation 快照，防止注册等待后绑定复用的 lane ID。Storage 293 passed/1 ignored，两种 Client 构建通过。生产 cached 配置尚未开放，必须先完成独立回收、shutdown 在停止 worker 前清理和 Storage 文件实例/完成范围关联。详见 [P3b 实施记录](./urma-cached-registration-and-parent.md)；本文件此前“尚未实现”与计数为对应批次的历史记录。
+
+## 2026-10-19 后续 P3c 更新
+
+独立 idle/unlink/注册预算压力回收与 shutdown 顺序已接通；Storage GC 无 Fabric 回调或等待。Storage 300 passed/1 ignored。生产 cached 配置仍未启用，Storage 实例/完成范围与实际 server policy、磁盘压力治理尚待接入。详见 [回收与 shutdown 实施记录](./urma-cache-maintenance-and-shutdown.md)；本文件此前的未完成项为当时批次记录。
