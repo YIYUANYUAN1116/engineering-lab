@@ -1,5 +1,7 @@
 # 普通 Task 文件生命周期与读取快照（P4a）
 
+> **2026-10-19 范围调整：** 本文为此前设计/实现记录。当前仅完整普通文件使用 Cached；TaskFileLifecycle、写入 Ticket/Claim、普通 create/GC 行为改造及专用 unlink 扫描已撤出。原 Storage 历史问题不作为 Cached 前置修复，Persistent Cached 和公共库暂缓。以 [收敛后的实现](./urma-completed-file-cache.md) 为准。
+
 日期：2026-10-19。分支：`urma-cached-source`。代码基线 `e9bdc2d`，文档基线 `521fbc7`；P3a–P4a 后续改动均未提交、未 push。接续 [独立回收与 shutdown](./urma-cache-maintenance-and-shutdown.md)。
 
 ## 1. 本批解决范围
@@ -72,3 +74,7 @@ read_source_snapshot(task_id, piece_number, max_region_bytes) 仅覆盖普通 Ta
 5. 上述写入、硬链接契约完成后，再接 server policy 与 piece/cached 配置。独立磁盘压力治理及真机 stale token 撤权验证仍待完成。
 
 候选方式是让 Storage 写入持有文件实例和本次下载身份，写旧 inode 允许在 unlink 后完成，但不能提交到新实例；范围重用还需等待实际写入排空。协调应保留在 Storage 内部，GC 不等待 native Segment。
+
+## 2026-10-19 后续 P4b 更新
+
+P4a 已随代码 `ab7382b`、文档 `88c8fea` 提交，未 push。后续未提交改动已迁移普通 Task 的 Source/TCP Parent/RM READ 写入到文件实例与下载 claim，实际 blocking writer 持有范围许可；Storage 313 passed/1 ignored。cached 仍关闭，Persistent/hardlink、旧入口与实际 policy 待接。详见 [写入实例与 claim 记录](./urma-piece-write-instance-and-claim.md)；此前未完成项对应当时批次。

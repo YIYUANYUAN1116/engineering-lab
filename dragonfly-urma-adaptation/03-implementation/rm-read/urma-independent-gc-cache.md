@@ -1,5 +1,7 @@
 # Storage GC 独立与 URMA 注册缓存
 
+> **2026-10-19 范围调整：** 本文为此前设计/实现记录。当前仅完整普通文件使用 Cached；TaskFileLifecycle、写入 Ticket/Claim、普通 create/GC 行为改造及专用 unlink 扫描已撤出。原 Storage 历史问题不作为 Cached 前置修复，Persistent Cached 和公共库暂缓。以 [收敛后的实现](./urma-completed-file-cache.md) 为准。
+
 > 提交更新：P1b/P2a/P2b代码已合并提交 `e9bdc2d`，未push；下文“尚未提交”为实施当时记录。生产cached仍未启用。
 
 日期：2026-10-19。分支：`urma-cached-source`。本文记录用户确认后的方案，替代旧的“Segment安全释放后才允许Storage删除”顺序。文件实例保活已接入现有mmap路径；范围算法已实现并离线验证，缓存运行时尚未接入。当前仍为piece/TCP/DFUR v5，没有启用cached配置。
@@ -85,3 +87,7 @@ cached 注册生产任务、descriptor/token 保存及 Parent 内部发布/租�
 ## 2026-10-19 后续 P4a 更新
 
 普通 Task 创建/删除/打开快照的内部协调已接，快照返回 FD 与固定窗口内完成 Piece，GC 不等待 native；Storage 307 passed/1 ignored。写入 FD/文件代次与完成 claim、blocking pwrite 取消排空及 Persistent 硬链接尚未接入，生产 cached 仍关闭。详见 [Storage 文件快照记录](./urma-storage-file-snapshot.md)；此前未完成项为对应批次记录。
+
+## 2026-10-19 后续 P4b 更新
+
+P4a 已随代码 `ab7382b`、文档 `88c8fea` 提交，未 push。后续未提交改动已迁移普通 Task 的 Source/TCP Parent/RM READ 写入到文件实例与下载 claim，实际 blocking writer 持有范围许可；Storage 313 passed/1 ignored。cached 仍关闭，Persistent/hardlink、旧入口与实际 policy 待接。详见 [写入实例与 claim 记录](./urma-piece-write-instance-and-claim.md)；此前未完成项对应当时批次。

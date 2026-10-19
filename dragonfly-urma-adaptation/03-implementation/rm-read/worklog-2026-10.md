@@ -274,3 +274,33 @@
 ## 2026-10-19：提交 P3a–P4a 后继续写入侧
 
 按用户要求提交代码 `ab7382b`：READ v6 Region Offer、cached 注册与 Parent 内部适配、独立回收/shutdown、普通 Task 文件生命周期与读取快照。Storage 307 passed/1 ignored，两种 Client 构建无 warning，fmt/diff 通过。配套文档随本批提交，均未 push。生产 cached 仍未启用；下一批处理写入实例/下载身份与完成提交，以及取消后的 blocking pwrite 排空。此前“未提交”为当时批次记录。
+
+## 2026-10-19：提交后继续普通 Task 写入实例与 claim（P4b，尚未提交）
+
+- 已按要求提交 P3a–P4a：代码 `ab7382b`、文档 `88c8fea`，均未 push。
+- 后续将普通 Source/TCP Parent/RM READ 迁到 PieceWriteTicket：开始时捕获 FD/claim，完成时比较当前 inode、原子校验 claim；GC 清理旧 claim，迟到旧提交/Drop 不影响新 Task。
+- stream/RM pwrite 实际 closure 持有文件范围许可，取消不提前允许重试；补 pending capture 和 Ticket Drop 所有权，保留既有观测字段。普通等待者超时只结束等待，孤立 metadata 清理与 claim 选举/完成原子协调。
+- 新增 6 个无硬件回归，Storage **313 passed/0 failed/1 ignored**，两种 Client 构建无 warning，fmt/diff 通过。未真机，后续改动尚未提交。
+- cached 配置仍关闭；Persistent/hardlink、旧入口约束、实际 Parent policy 与磁盘压力治理待接。详见 [写入实例与 claim 记录](./urma-piece-write-instance-and-claim.md)。
+
+## 2026-10-19：按最小范围审查收敛并接通完整文件 Cached
+
+- 用户确认原 Dragonfly 可能存在的 Storage 问题本轮不修；撤出未提交 PieceWriteTicket/Claim/写入许可，以及已提交的 TaskFileLifecycle、create/GC 行为改造。保留已有接口语义，不扩展 Persistent 或公共库。
+- Parent 生产路径接 `read.registration.mode: piece/cached`，默认 piece、maxRegionBytes 默认 1 GiB。普通文件 miss 要求全文件 Piece 编号/范围齐全、完成且在磁盘；Range 请求的 finished_at 不等于全文件完成。未完成文件继续原 Piece 路径。
+- 小文件整体注册，大文件固定 Piece 对齐窗口。lookup-only miss 不占位、不注册；命中复用 Segment 和单传输租约，不再次全量检查 Piece。首次请求其它未缓存窗口仍检查全文件。
+- 移除专用 unlink/fstat scanner，保留 idle 420s、预算压力 LRU、注销失败保留和 shutdown。GC 不调用 Fabric；被缓存 FD 持有的 inode 磁盘空间可能延迟释放。
+- Storage **305 passed/0 failed/1 ignored**，Config **47 passed**；Client 启用/禁用 URMA offline check 无 warning，fmt/diff 通过。没有真机/吞吐结论。本轮尚未提交，未 push。
+- 详见 [完整文件 Cached 记录](./urma-completed-file-cache.md)。P4a/P4b 旧通过数对应当时实现，不作为本轮必要性证据。
+
+## 2026-10-19：B7 完整文件 Cached 测试支持
+
+- 按用户要求支持 `urmaRead.registration.mode/maxRegionBytes` 的校验和 YAML leaf overlay，原 READ case 强制 piece 防止旧 YAML 污染。READ profile 默认 expectedBranch 更新为 `urma-cached-source`。
+- 新增 Piece/整文件/256 MiB Region 三组 1 GiB、Piece32 MiB、cc16 对照。Parent 先完整下载，warmup/sample 各为独立 Task，测试文件内共享，不冒充跨批次热缓存。
+- Parent 完成日志附 Source 身份（无 token）；Cached case 逐 Task 验证 32 Piece 使用 1/4 个 Source。身份缺失或仍走 Piece 路径直接报验证失败。B7/monitor/attribution 支持 Cached 完成日志和不同 Source/额外共享 Piece 计数，缓存租约完成不算物理注销。
+- 保留工具目录原有未提交的 READ lane 与 fanout attribution 修正。工具 **137 个离线回归通过**，prepare dry-run、JSON、diff 检查通过。未连接真机、未跑性能，本批未提交。详见 [完整文件 Cached 记录](./urma-completed-file-cache.md)。
+
+## 2026-10-19：提交完整普通文件 Cached 与 B7 配套
+
+按用户要求创建本地提交：Dragonfly `ab28840`、工具 `596640b`，本轮文档随本次提交；均未 push。Storage 305 passed/1 ignored、Config 47 passed，B7 137 tests passed，URMA/默认构建检查通过。此前“未提交”是当时批次状态。
+
+确认 B7 queue 流程：每个 run 只启动一组 Parent/Child dfdaemon；Parent 先预热所有批次的完整文件，之后启动 Child，依次运行 1 warmup + 3 sample，每次 dfget 独立但 daemon 不重启；结束使用本轮 PID/config 身份校验后 SIGTERM 停止。每批使用不同 TaskID，Cached 复用发生在同文件跨 Piece，而不是跨批次纯热缓存。

@@ -1,5 +1,7 @@
 # 独立缓存回收与 shutdown（P3c / P4 部分）
 
+> **2026-10-19 范围调整：** 本文为此前设计/实现记录。当前仅完整普通文件使用 Cached；TaskFileLifecycle、写入 Ticket/Claim、普通 create/GC 行为改造及专用 unlink 扫描已撤出。原 Storage 历史问题不作为 Cached 前置修复，Persistent Cached 和公共库暂缓。以 [收敛后的实现](./urma-completed-file-cache.md) 为准。
+
 日期：2026-10-19。分支：`urma-cached-source`。代码基线 `e9bdc2d`、文档基线 `521fbc7`；P3a/P3b/本批尚未提交、未 push。接续 [cached 注册与 Parent](./urma-cached-registration-and-parent.md)。
 
 ## 1. 当前交付边界

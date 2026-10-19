@@ -2,9 +2,15 @@
 
 更新：2026-10-19。本页只记录当前判断。基线协议与权限边界见[RM READ 设计主文档](../../02-architecture/dragonfly-urma-rm-read-design-and-roadmap.md)，候选分支的 task 级授权与 Region 生命周期见 [Piece Region 原型](./urma-read-piece-region.md)；既有实验数据与口径见[历史 Provider 台账](../../04-performance/history/real-provider-performance-ledger.md)为准；逐批实现、命令和历史勘误见[9 月工作日志](./worklog-2026-09.md)与 [10 月实现台账](./worklog-2026-10.md)。
 
-## 最新提交（2026-10-19）
+## 当前工作区：收敛为完整普通文件 Cached（2026-10-19）
 
-P3a–P4a 代码已提交 `ab7382b`，307 passed/1 ignored，未 push。配套文档随本批提交。下面“未提交”为此前实施记录；生产 cached 仍关闭，继续写入侧生命周期适配。
+普通完整文件 Cached 与范围收敛已提交代码 `ab28840`，B7 配套已提交 `596640b`，均未 push。按用户确认，撤出 TaskFileLifecycle、通用写入 Ticket/Claim/IO 改造及普通 create/GC 行为修改；不处理原 Dragonfly 历史竞态。生产 Parent 已接可选 `registration.mode: cached`，默认仍 `piece`；仅全文件 Piece 齐全、完成且在磁盘的普通 Task 进入固定 Region/整文件注册。Range 完成标记不能单独授权整文件。命中检查当前 Piece 和打开文件身份，miss 才全量检查文件。Persistent/PersistentCache 仍逐 Piece，不抽公共库。
+
+移除专用 unlink 扫描线程，保留空闲/容量淘汰、安全注销与 shutdown；GC 不调用 Fabric。unlink 后磁盘空间可能延迟释放。Storage **305 passed/1 ignored**，Config **47 passed**，Client 启用/禁用 URMA 的离线构建无 warning；未真机验证。详见 [本轮实现与范围](./urma-completed-file-cache.md)。下文 P4a/P4b 等段落均为历史批次，不代表当前仍保留其改造或前置要求。
+
+## 历史提交（2026-10-19 P3a–P4a）
+
+P3a–P4a 代码已提交 `ab7382b`，307 passed/1 ignored，未 push。配套文档随本批提交。此处与下面“未提交”均为当时实施记录；当前状态以顶部收敛记录为准。
 
 ## 当前工作区补充（2026-10-19 P4a）
 

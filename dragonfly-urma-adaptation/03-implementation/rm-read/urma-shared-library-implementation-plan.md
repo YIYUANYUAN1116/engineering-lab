@@ -1,5 +1,9 @@
 # Dragonfly URMA 注册缓存与控制通道实施计划
 
+## 当前范围调整（2026-10-19）
+
+用户确认本轮仅实现普通 Task 完整文件 Cached：复用 Storage 完成判断和文件打开接口，miss 验证全文件，固定 Region/整文件注册，hit 复用 Segment。默认 piece；Persistent/PersistentCache 仍 Piece。普通 create/GC、写入和 Claim 语义恢复，不将原有历史竞态修复作为前置；专用 unlink scanner 撤出，保留 Cache 自身的引用、空闲/容量淘汰和安全注销/shutdown。SEND/RECV、公共库、磁盘压力通知均为后续独立工作。以下 P4a/P4b 内容是历史记录，当前按 [收敛后的实现](./urma-completed-file-cache.md) 执行。
+
 日期：2026-10-19。状态：已在 `urma-cached-source` 分支开始P1a，先接入逐Piece的显式SourceLease；cached/GC和SEND/RECV尚未实现。公共库降为后续可选评估，不作为本轮前置或必交付。
 
 依据：[架构提案](../../02-architecture/dragonfly-agentenv-urma-shared-library-design.md)、[Region旧原型](./urma-read-piece-region.md)、[本轮workers补测](../../04-performance/rm-read.md)。Dragonfly当前本地基线为 `d79c69c`；实际开工时固定三方（Dragonfly、AgentENV、工具）HEAD与dirty状态，不把该hash当作远端运行证明。
@@ -180,3 +184,11 @@ P2b已实现私有ReadSourceCache owner核心并接ReadOwners worker结果/退�
 ## 2026-10-19：提交 P3a–P4a 后继续写入侧
 
 按用户要求提交代码 `ab7382b`：READ v6 Region Offer、cached 注册与 Parent 内部适配、独立回收/shutdown、普通 Task 文件生命周期与读取快照。Storage 307 passed/1 ignored，两种 Client 构建无 warning，fmt/diff 通过。配套文档随本批提交，均未 push。生产 cached 仍未启用；下一批处理写入实例/下载身份与完成提交，以及取消后的 blocking pwrite 排空。此前“未提交”为当时批次记录。
+
+## 2026-10-19：提交后继续普通 Task 写入实例与 claim（P4b，尚未提交）
+
+- 已按要求提交 P3a–P4a：代码 `ab7382b`、文档 `88c8fea`，均未 push。
+- 后续将普通 Source/TCP Parent/RM READ 迁到 PieceWriteTicket：开始时捕获 FD/claim，完成时比较当前 inode、原子校验 claim；GC 清理旧 claim，迟到旧提交/Drop 不影响新 Task。
+- stream/RM pwrite 实际 closure 持有文件范围许可，取消不提前允许重试；补 pending capture 和 Ticket Drop 所有权，保留既有观测字段。普通等待者超时只结束等待，孤立 metadata 清理与 claim 选举/完成原子协调。
+- 新增 6 个无硬件回归，Storage **313 passed/0 failed/1 ignored**，两种 Client 构建无 warning，fmt/diff 通过。未真机，后续改动尚未提交。
+- cached 配置仍关闭；Persistent/hardlink、旧入口约束、实际 Parent policy 与磁盘压力治理待接。详见 [写入实例与 claim 记录](./urma-piece-write-instance-and-claim.md)。
