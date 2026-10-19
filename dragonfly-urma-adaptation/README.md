@@ -1,10 +1,18 @@
 # Dragonfly URMA 适配文档
 
-更新时间：2026-10-16。本目录把源码背景、当前架构、实现状态、真实 Provider 数据与历史材料分开。引用技术结论时先核对模式（RC SEND/RECV、RM SEND/RECV、RM READ）、分支、日期、拓扑和实验条件。
+更新时间：2026-10-19。本目录把源码背景、当前架构、实现状态、真实 Provider 数据与历史材料分开。引用技术结论时先核对模式（RC SEND/RECV、RM SEND/RECV、RM READ）、分支、日期、拓扑和实验条件。
 
 ## 2026-10-16 后续架构提案
 
 [SEND/RECV控制、统一注册缓存与Rust公共库方案](./02-architecture/dragonfly-agentenv-urma-shared-library-design.md)：控制消息迁移至URMA SEND/RECV，bulk继续READ；注册策略收敛为piece/cached，完整小文件作为单个Region，大文件按上限按需注册；接受GC集成并评估与AgentENV共用库。该方案尚未实施，配置为草案；不替代下表已实现基线的状态判断。
+
+## 2026-10-19 补测与实施计划
+
+[workers=0/1/2/4补测台账](./04-performance/rm-read.md)记录恢复后的正常路径和指标口径，环境/版本信息未完整归档；完整吞吐前导改善不全部归因于线程池。[后续实施计划](./03-implementation/rm-read/urma-shared-library-implementation-plan.md)将既有架构提案拆为接口、共享source/lease、缓存范围与GC、SEND/RECV控制、抽库和AgentENV接入，当前仅计划。
+
+## 注册缓存实施已开始（2026-10-19）
+
+[首批SourceLease实现](./03-implementation/rm-read/urma-source-lease-implementation.md)已在 `urma-cached-source` 接入Parent逐Piece生产路径；缓存/GC和SEND/RECV尚未实现。按用户收窄要求，公共Rust库只保留后续评估，不作为当前前置或必交付；以[修订计划](./03-implementation/rm-read/urma-shared-library-implementation-plan.md)为准。
 
 ## 当前状态
 

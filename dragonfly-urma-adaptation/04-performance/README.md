@@ -6,7 +6,7 @@
 
 | 位置 | 职责 |
 |---|---|
-| [environments/](./environments/) | 测试环境快照。每份文档固定一套机器、网络/Provider、软件栈、存储与测试拓扑；环境变化时新建文件；已被 run 引用的环境快照只补勘误，不覆盖原配置。当前尚无环境文档。 |
+| [environments/](./environments/) | 测试环境快照。每份文档固定一套机器、网络/Provider、软件栈、存储与测试拓扑；环境变化时新建文件；已被 run 引用的环境快照只补勘误，不覆盖原配置。已有[2026-10-19 workers补测部分环境](./environments/2026-10-19-read-workers-followup.md)，信息待补齐。 |
 | [rc-sendrecv.md](./rc-sendrecv.md) | RC SEND/RECV 的测试记录。 |
 | [rm-sendrecv.md](./rm-sendrecv.md) | RM SEND/RECV 的测试记录。 |
 | [rm-read.md](./rm-read.md) | RM READ 的测试记录。 |

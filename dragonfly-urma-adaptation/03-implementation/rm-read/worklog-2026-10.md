@@ -195,3 +195,18 @@
 - 根据后续确认，将file视为Region覆盖整个文件的特例，用户配置收敛为piece/cached和单注册范围上限；小文件完整稳定时整体注册，大文件按需有界Region，未完成范围退到可用Piece。配置和API尚为草案。
 - 文档放在02-architecture，记录控制RECV/队列额度、共享lease、预算、GC退休/撤权、公共库与项目适配器边界、分步实施及验证门禁；补入口和旧架构顶部的后续方向提示，历史源码比较保留。
 - 本轮仅文档，未修改业务代码或开展测试、未提交或push。见[公共库与注册缓存方案](../../02-architecture/dragonfly-agentenv-urma-shared-library-design.md)。
+
+## 2026-10-19：登记workers补测并规划后续架构实施
+
+- 按用户要求记录005轮workers0/1/2/4。source pin恢复到约1ms；吞吐5495.9/5272.1/5842.9/6813.9MiB/s，READenv67.37/65.48/58.49/55.26ms；成功128/128包含warmup32、measured96，fallback0。worker1接近0，2/4改善供给和控制推进；当前仍保留workers默认0。
+- 明确toREAD是首次Piece尝试之前，发现/lane/本片注册在其后，前导波动不能直接算为worker收益；driver耗时不是纯硬件READ，first-to-last rate不是链路吞吐。
+- 新建部分环境记录并逐行关联模式台账；保存用户粘贴汇总，不杜撰远端SHA、设备栈、实际绑核或独立内容校验。旧binary/环境慢态不与005合并作严格A/B。见[RM READ数据](../../04-performance/rm-read.md)。
+- 根据10月16日提案制定P0–P7计划：接口→source/lease→cache→范围与Offer→GC→控制SEND/RECV→公共库→AgentENV。实现前收敛协议/队列/预算契约，cached需GC门禁后才生产启用，保留piece及线程池基线。见[实施计划](./urma-shared-library-implementation-plan.md)。
+- 本轮仅文档和证据归档；未改业务代码、未创建实施分支、未运行真机、未提交或push。
+
+## 2026-10-19：收窄抽库范围并开始P1a
+
+- 用户明确不希望为了公共库预先抽很多公共东西，授权开始在Dragonfly实施。修订提案/计划：当前只做必要内部职责边界，不提前设计公共API/通用后端/crate，P6/P7延后为可选评估。
+- 创建 `urma-cached-source`，基于d79c69c；新增具体SourceLease并接入Parent现有Piece路径。合并guard/身份/暴露状态，注册不确定不允许发布，发送Offer前切换保留策略，验证Child排空后才允许撤权，完整source/session/transfer/metadata/generation绑定，native释放后再解除guard。
+- 仍为逐Piece/TCP/DFURv5，物理source由原owner/worker持有；未实现共享注册、cached配置、GC新接口或SEND/RECV。下一步继续P1/P2，不把租约首批描述成完整缓存方案。
+- Storage248 passed/1 ignored，5个新增资源生命周期回归；Client两种构建无warning，fmt/diff通过。首次沙箱4个TCP测试被socket权限阻挡，允许本地socket后重跑完整通过。无真机；代码已提交 `114c96a`，配套文档随本轮提交，未push。详见[SourceLease首批](./urma-source-lease-implementation.md)。

@@ -2,6 +2,12 @@
 
 日期：2026-10-16。状态：架构提案，尚未实施；配置名、公共 API 和模块名为建议，不是当前可用接口。
 
+2026-10-19补充：[分批实施计划](../03-implementation/rm-read/urma-shared-library-implementation-plan.md)；[workers补测](../04-performance/rm-read.md)。方案仍未实施。
+
+## 2026-10-19 实施范围收窄
+
+用户明确不希望为未来抽库提前抽象。先在Dragonfly实现注册缓存/GC及SEND/RECV控制，代码沿用现有项目类型和错误；仅保持native资源、Storage和传输状态机的必要职责边界。公共Rust库及AgentENV接入改为后续评估项，不是当前前置或必交付。下文第6节和阶段D保留为候选范围，是否抽取以稳定实现与第二消费者需求为准。当前执行范围以[修订实施计划](../03-implementation/rm-read/urma-shared-library-implementation-plan.md)为准。
+
 ## 1. 本轮方向与适用范围
 
 用户与 SE 讨论后提出：控制消息参考 AgentENV 改用 URMA SEND/RECV；保留逐 Piece 注册，同时允许共享注册缓存，接受 Storage GC 集成；评估两项目共用 Rust 库。后续进一步收敛：整文件与 Region 不作为两种独立机制，小文件作为一个 Region，大文件按注册范围上限拆分并按需注册。

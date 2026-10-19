@@ -1,6 +1,6 @@
 # RM READ 实现状态
 
-更新：2026-10-16。本页只记录当前判断。基线协议与权限边界见[RM READ 设计主文档](../../02-architecture/dragonfly-urma-rm-read-design-and-roadmap.md)，候选分支的 task 级授权与 Region 生命周期见 [Piece Region 原型](./urma-read-piece-region.md)；既有实验数据与口径见[历史 Provider 台账](../../04-performance/history/real-provider-performance-ledger.md)为准；逐批实现、命令和历史勘误见[9 月工作日志](./worklog-2026-09.md)与 [10 月实现台账](./worklog-2026-10.md)。
+更新：2026-10-19。本页只记录当前判断。基线协议与权限边界见[RM READ 设计主文档](../../02-architecture/dragonfly-urma-rm-read-design-and-roadmap.md)，候选分支的 task 级授权与 Region 生命周期见 [Piece Region 原型](./urma-read-piece-region.md)；既有实验数据与口径见[历史 Provider 台账](../../04-performance/history/real-provider-performance-ledger.md)为准；逐批实现、命令和历史勘误见[9 月工作日志](./worklog-2026-09.md)与 [10 月实现台账](./worklog-2026-10.md)。
 
 ## 社区 PR 前必须提醒：删除实验日志与数据埋点
 
@@ -11,6 +11,14 @@
 ## 2026-10-16 后续架构方向（提案，尚未实施）
 
 用户与SE讨论后接受GC集成：控制消息计划使用SEND/RECV，bulk保持READ；注册配置统一为piece/cached，以maxRegionBytes决定小文件整体注册或大文件按需Region；评估Dragonfly/AgentENV共用Rust库。见[架构提案](../../02-architecture/dragonfly-agentenv-urma-shared-library-design.md)。该方向更新此前“优先并发、暂不扩大Region/GC集成”的后续取舍，当前基线实现不变。环境由多人共享，本轮暂停真机测试；不以环境不一致、旧二进制或单独注册探针的数据宣称产品性能收益。
+
+## 2026-10-19 workers补测与后续计划
+
+已登记用户补测workers0/1/2/4：吞吐5495.9/5272.1/5842.9/6813.9MiB/s，四组128/128（含warmup）、fallback0，native pin约1.02–1.20ms；2/4线程的READ空闲、在途和完成控制呈一致改善。toREAD前导也明显变化，不能全归因于线程池；实际版本/环境证据待补，不修改默认workers0。见[性能台账](../../04-performance/rm-read.md)。后续按[实施计划](./urma-shared-library-implementation-plan.md)推进接口、共享注册/GC、SEND/RECV控制与公共库，当前仅文档，未开工。
+
+## 2026-10-19 注册缓存方向首批实现（P1a，`114c96a`）
+
+新分支 `urma-cached-source` 基于 `d79c69c`。按用户要求先在Dragonfly实现，公共库不作为前置。Parent逐Piece流程已使用显式SourceLease，合并source身份/暴露状态/Child排空与清理guard；完整identity核对后才撤权，native安全释放后才解除guard。Storage248 passed/1 ignored，Client启用/禁用URMA的offline check、fmt/diff通过；未真机验证。物理source仍沿原owner/peer路径，cached/GC/SEND-RECV未实现。见[首批记录](./urma-source-lease-implementation.md)与[修订计划](./urma-shared-library-implementation-plan.md)。
 
 ## 已完成项
 
