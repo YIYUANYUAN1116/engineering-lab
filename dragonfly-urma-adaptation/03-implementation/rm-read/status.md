@@ -1,5 +1,7 @@
 # RM READ 实现状态
 
+> **2026-10-19 真机首测后修复已提交：** `ab28840` 的生产 Cached 完成入口仍误用 Piece 注销，另有 Parent 完成日志缺 task_id 导致 B7 漏计。代码 `5d443c3`、B7 `098b77d` 已统一完成分派、补 Task 日志字段并修复 warmup/sample 混计，均未 push；Storage 串行 305 passed/1 ignored，B7 138 tests passed，未再次真机。重新构建后复测，详见 [修复记录](./urma-completed-file-cache.md)。
+
 更新：2026-10-19。本页只记录当前判断。基线协议与权限边界见[RM READ 设计主文档](../../02-architecture/dragonfly-urma-rm-read-design-and-roadmap.md)，候选分支的 task 级授权与 Region 生命周期见 [Piece Region 原型](./urma-read-piece-region.md)；既有实验数据与口径见[历史 Provider 台账](../../04-performance/history/real-provider-performance-ledger.md)为准；逐批实现、命令和历史勘误见[9 月工作日志](./worklog-2026-09.md)与 [10 月实现台账](./worklog-2026-10.md)。
 
 ## 当前工作区：收敛为完整普通文件 Cached（2026-10-19）

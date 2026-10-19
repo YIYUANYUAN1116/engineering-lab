@@ -91,3 +91,13 @@ B7 已支持 registration 嵌套配置校验/YAML overlay，原 READ case 显式
 Parent 完成日志增加已存在的 Source 身份（registry/sequence，不含 token）。Cached case 校验每个 Task 的全部 Piece 走 Cached，并实际使用 1/4 个不同 Source；身份缺失、旧 Piece 路径或每 Piece 独立 Source 均不能通过复用证据校验。其含义是成功使用的 Source 数，不等于 native 注册 API 调用次数。日志统计区分缓存租约完成与物理注销，不用缓存传输的零值 shim pin 字段解释 native 注册性能。
 
 每批仍为不同 TaskID，覆盖文件内并发/跨 Piece 共享，不覆盖跨批次纯热缓存、未完成文件回退或 GC 竞态。B7 **137 个离线测试通过**，三组配置和整文件 prepare dry-run 通过；无远端执行或硬件验证。命令和字段解释见工具目录 README 的“完整普通文件 Cached 注册对照”。工具提交 `596640b`，代码提交 `ab28840`，均未 push。
+
+## 2026-10-19：首次 Cached 真机运行后的接线修复（代码 `5d443c3` / B7 `098b77d`）
+
+用户回报整文件 Cached warmup 失败：B7 按 Task 校验 cachedPieces=0，原始日志汇总实际出现 1 条 Cached READ 完成、0 条租约完成，以及 32 次 TCP fallback；未进入 measured samples。源码确认两个接线遗漏，不以此结果推断性能：
+
+- 生产 serve_read_transfer 调用 Piece 专用 revoke_and_finish，Cached 没有 source_lease，必然返回 Parent source lease missing，未正常发送 Done。改用统一 ParentTransfer.finish，按实际 cached_lease 分派完成；两个具体完成方法改为私有，Cached 模拟正常/取消回归和已有专用 harness 都使用统一入口。
+- Parent 完成日志没有显式 task_id，B7 的 filter_task_scoped_log 仅按 task_id 过滤，导致原始 Cached 完成记录未进入复用证据。补齐完成/租约完成日志的 task_id，保留严格 Source 复用校验。
+- attribution 在没有 sample 日志时将 warmup 当作 legacy sample，现排除显式 warmup/sample 后再选择 legacy。B7 repo 校验已由工具提交 a96a5c4 加入 urma-cached-source，本轮补对应别名回归，不覆盖库存路径。
+
+验证：Cached 模拟回归通过；Storage 串行 **305 passed/1 ignored**；Client URMA check 通过；B7 **138 tests passed**。首次并行全量有一个未修改的 owner wake 时延断言失败，串行原断言通过，未放宽阈值。修复已提交：代码 `5d443c3`、B7 `098b77d`，均未 push，未再次真机验证。需两端同步重新构建，并使用新 run-id 重新 prepare/run；旧 warmup 失败不能作为吞吐数据，也不能仅修改 manifest 判通过。
