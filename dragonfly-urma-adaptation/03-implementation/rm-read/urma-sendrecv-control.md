@@ -87,3 +87,16 @@ DFUR READ **v7** 新增控制传输能力协商，两端模式必须一致；des
 修正只在成功 RECV 校验 `URMA_CR_OPC_SEND`，SEND 继续用原有 context、方向、队列与端点路由核对；event/context/失败状态及 CQE/flush 前资源保留不放宽。常量通过 shim 对实际 UMDK 枚举做 static assert。新增两个回归覆盖真实零值 SEND/RECV、错误 WR opcode、无效 context、错队列及非普通完成；2 passed，C shim 13 组通过。原测试只验证 post/所有权与模拟桥接，未覆盖真实 CQE opcode，属于此前验证遗漏。
 
 双端更新并重编译后，用新 run-id 重跑同一 case，先要求完整 URMA 成功、fallback=0、实际模式与安全关闭，再做吞吐比较。本次修正已提交代码 `a1fb4a7`，配套台账随本批提交，均未 push；未真机复验，不改 B7 成功门禁。
+
+
+## 2026-10-20：先减少控制与 Cached 命令的调度等待（未提交）
+
+用户要求先优化缓存路径。检查确认 hit 已复用 native Segment，未重复 mmap/register；Child 导入、Piece 租约及 Storage 仍保留。本轮只修改三个 URMA 文件，不扩缓存边界，不改 GC、协议、默认值或原有撤权条件。
+
+1. `NativeControl::progress` 返回消费 CQ 事件数及端点关闭状态；Runtime 合并控制/READ 事件数。此前 Parent 刚消费控制 CQE 但没有 READ CQE 时，owner 仍会误判空闲并等待100µs。
+2. owner 处理过命令或 CQE 后继续推进；真正空闲才等待。将常规及错误分支 `sleep(100µs)` 改为 `park_timeout(100µs)`，复用既有 CommandSender::unpark，缓存命中/租约/完成命令可提前唤醒；没有硬件事件的纯 CQ 到达仍需下一次轮询。
+3. 保持每 tick 最多16条命令，避免命令处理无限压住 CQ；不改 RX/TX Slot、WR 退休和安全释放。现有 enqueue-before-park 回归改用实际 timeout 等待原语，保持预存 wake token 检查。
+
+Storage 离线完整 **312 passed/0 failed/1 ignored**（串行，既有 TCP 测试需本地 socket 权限），Client URMA offline check、fmt/diff 通过；未真机验证、未提交。收益预期是减少可避免的 owner 等待，不能据此承诺吞吐提高。正常空闲仍有100µs轮询间隔，不采用无限 busy-poll；处理活跃命令/CQE 时 owner CPU 使用可能增加，复测同时关注。
+
+用户新回报 Piece5370.9 / Region5796.1 MiB/s、均128/128 fallback0，已登记[性能台账](../../04-performance/rm-read.md)。这些是本轮调度修改之前的结果，非同轮 TCP A/B。每 batch 新文件仍需首次注册1 GiB覆盖范围，Region减少调用和注销，不代表首次注册字节为零；后续比较保持绑定CPU、注册策略、线程数和Storage一致，先看 offer、DoneWait、READ envelope/在途和端到端，再判断关键路径改善。

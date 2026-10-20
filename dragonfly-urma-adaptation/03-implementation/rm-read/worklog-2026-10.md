@@ -347,3 +347,50 @@
 修正只在成功 RECV 校验 `URMA_CR_OPC_SEND`，SEND 继续用原有 context、方向、队列与端点路由核对；event/context/失败状态及 CQE/flush 前资源保留不放宽。常量通过 shim 对实际 UMDK 枚举做 static assert。新增两个回归覆盖真实零值 SEND/RECV、错误 WR opcode、无效 context、错队列及非普通完成；2 passed，C shim 13 组通过。原测试只验证 post/所有权与模拟桥接，未覆盖真实 CQE opcode，属于此前验证遗漏。
 
 双端更新并重编译后，用新 run-id 重跑同一 case，先要求完整 URMA 成功、fallback=0、实际模式与安全关闭，再做吞吐比较。本次修正已提交代码 `a1fb4a7`，配套台账随本批提交，均未 push；未真机复验，不改 B7 成功门禁。
+
+
+## 2026-10-20：先减少控制与 Cached 命令的调度等待（未提交）
+
+用户要求先优化缓存路径。检查确认 hit 已复用 native Segment，未重复 mmap/register；Child 导入、Piece 租约及 Storage 仍保留。本轮只修改三个 URMA 文件，不扩缓存边界，不改 GC、协议、默认值或原有撤权条件。
+
+1. `NativeControl::progress` 返回消费 CQ 事件数及端点关闭状态；Runtime 合并控制/READ 事件数。此前 Parent 刚消费控制 CQE 但没有 READ CQE 时，owner 仍会误判空闲并等待100µs。
+2. owner 处理过命令或 CQE 后继续推进；真正空闲才等待。将常规及错误分支 `sleep(100µs)` 改为 `park_timeout(100µs)`，复用既有 CommandSender::unpark，缓存命中/租约/完成命令可提前唤醒；没有硬件事件的纯 CQ 到达仍需下一次轮询。
+3. 保持每 tick 最多16条命令，避免命令处理无限压住 CQ；不改 RX/TX Slot、WR 退休和安全释放。现有 enqueue-before-park 回归改用实际 timeout 等待原语，保持预存 wake token 检查。
+
+Storage 离线完整 **312 passed/0 failed/1 ignored**（串行，既有 TCP 测试需本地 socket 权限），Client URMA offline check、fmt/diff 通过；未真机验证、未提交。收益预期是减少可避免的 owner 等待，不能据此承诺吞吐提高。正常空闲仍有100µs轮询间隔，不采用无限 busy-poll；处理活跃命令/CQE 时 owner CPU 使用可能增加，复测同时关注。
+
+用户新回报 Piece5370.9 / Region5796.1 MiB/s、均128/128 fallback0，已登记[性能台账](../../04-performance/rm-read.md)。这些是本轮调度修改之前的结果，非同轮 TCP A/B。每 batch 新文件仍需首次注册1 GiB覆盖范围，Region减少调用和注销，不代表首次注册字节为零；后续比较保持绑定CPU、注册策略、线程数和Storage一致，先看 offer、DoneWait、READ envelope/在途和端到端，再判断关键路径改善。
+
+
+## 2026-10-20：SEND/RECV + Cached 完整源码性能审查
+
+用户指出100µs不能解释当前数据，要求整体源码分析。本轮未继续修改或回退代码，保留上一轮三个文件未提交的局部调度改动。新增[源码审查](./urma-sendrecv-cached-performance-review.md)，按已有数据/确定结构/未验证因果区分结论。
+
+纠正重要口径：B7 avgRd/peakRd/busy%及CQEspan来自软件drive_reads完成区间，包含订阅、post排队与异步通知，不能直接称硬件在途、网卡利用率或硬件CQE时间；此前把peak15解释为硬件并发提高的结论撤回。Cached admission不含前面的Storage元数据/FD打开；Done发送计时只到writer入队，lease ms不是native unreg或控制RTT，pkRet是Child destination pool。
+
+确认结构：workers0的Region mmap/register占用控制owner；urgent也是同FIFO而非抢占优先级；SEND每lane单TX Slot并等待本地CQE后才发送下一包；每Piece仍有Child import/unimport与多次owner交接；CC16覆盖Storage提交全流程，pwrite/CRC并行且写入执行/尾部明显。每片import还有重复设备能力查询。均未据摘要定量归因为主瓶颈。
+
+建议先修指标解释/使用既有native时序拆分，再以现有workers1隔离冷注册阻塞，并独立评估有界多TX Slot；之后考虑命令合并/能力快照和Storage并发对照。暂不引入Child import cache、公共库或新的Storage生命周期机制。本轮没有运行测试或真机；没有代码变更需要重测，分析和台账未提交。
+
+
+## 2026-10-20：按用户选择先落实P0指标口径（未提交）
+
+仅修改B7四个文件：b7.py/read_attribution_summary.py/test_b7.py/README.md。新增readDriver分组，单独解析data-completion事件的native post、envelope、post→CQE sum/max、post admission/queue、订阅和CQE/通知→观察字段；不重复计数transfer汇总。输出明确标软件driver及其区间覆盖，发送耗时标入队，缓存计时说明FD准备盲区，destination保留与Parent Source分开。
+
+旧JSON数字和key保持兼容，新增语义标记；原manifest不重写。可直接从现有measured日志补齐，保留完整manifest聚合、展示归因覆盖数，排除warmup；缺失计时不伪造零。新增五项回归，工具完整**146 tests passed**。未改cases/inventory、未更新产品实现、未跑真机、未提交；前一轮三个产品文件的局部调度改动仍保留。命令与列定义见工具README新章节，用户无需重跑现有run。详见[源码审查与P0进度](./urma-sendrecv-cached-performance-review.md)。
+
+
+## 2026-10-20：补充 B/C 热 READ 带宽验证入口（未提交）
+
+按用户要求补充独立 B/C：B 走生产 native wrappers 的预注册持续 READ post/poll；C 走热 Cached Source + Fabric/SENDRECV/Parent-Child 单 Piece 状态机，保留每片 FD 打开/cache 查询/租约/import/Done/Buffer 回收，排除 Child Storage 和计时内 CRC/Task 提交。前后完整文件 CRC、所有已提交工作排空、双方 shutdown 都通过后才输出完成字节带宽。无新生产配置、Storage GC 或公共库改动。
+
+新增 test-only Rust 模块和工具 launcher/五项离线回归，双端 release 构建、绑核命令及实际 binary 身份记录见工具 README；测量范围和判读见[带宽验证说明](./urma-read-bandwidth-probes.md)。C 使用固定完成文件元数据，不含完整 scheduler/RocksDB/dfdaemon 日志，因此不能把正式下载全部差距直接归因 Storage。此前三个 owner 调度文件及 P0 指标修改保留，均未提交。
+
+完整 Storage 串行315 passed/3 ignored，工具151 passed，fmt/diff通过；新增真机入口仍 ignored，没有远端执行或带宽结论。
+
+
+## 2026-10-20：提交调度修正、P0指标和B/C验证入口
+
+按用户要求提交：代码 `49521cc`（owner可唤醒等待/控制CQE活跃计数）、`94c4254`（B/C test-only带宽入口）；工具 `0c4a7dc`（P0指标及B/C launcher/README）。配套源码审查、测量说明及此前用户SENDRECV结果台账随本次文档提交。上文“未提交”保留为阶段记录，以本节为当前提交状态。
+
+提交前核对三仓范围及diff检查；沿用已完成的Storage315 passed/3 ignored、工具151 passed结果，没有新增真机或性能收益结论。均未push。

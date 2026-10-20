@@ -160,3 +160,35 @@ sample 批次均复用既有 lane；effective WR 上限 256 MiB。
 ### 证据位置
 
 用户远端结果目录为 `.../dragonfly-urma-tools/urma-b7/results/<run-id>/`；三组完整 manifest/evidence 尚未复制到本文档仓库。本节为会话摘要转录，不等同于完整原始实验归档。实现与余测边界见 [完整文件 Cached](../03-implementation/rm-read/urma-completed-file-cache.md)。
+
+
+## 2026-10-20：CQE 修复后 SEND/RECV 正常路径（用户回报）
+
+用户回报以下两组摘要，均 1 GiB / Piece32 MiB / CC16、warmup1 + sample3、effMaxRead256 MiB，128/128、fallback=0。工具 case 声明 workers0；本地修复提交 `a1fb4a7`，但本次远端实际 binary/hash、两端原始日志和完整 result 尚未另行核对。不据摘要宣布 flush/关停/多 Child 门禁完成。
+
+| run | 注册 | agg MiB/s | dfget ms | toREAD ms | READ→首 Piece ms | Piece span ms | READenv ms | avg/peak READ | pwriteEnv ms |
+|---|---|---:|---:|---:|---:|---:|---:|---|---:|
+| `read-sendrecv-piece32-cc16-002` | piece | 5370.9 | 206.96 | 95.11 | 27.54 | 81.15 | 71.06 | 3.96 / 15 | 84.91 |
+| `read-cached-region256-sendrecv-piece32-cc16` | cached / 256 MiB | 5796.1 | 174.87 | 56.95 | 24.83 | 88.07 | 61.89 | 4.61 / 15 | 91.69 |
+
+measured 阶段 p50：
+
+| run | offer ms | READ ms | DoneWait ms | pwrite ms | CRC ms | Piece E2E ms | Parent wait ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Piece | 4.61 | 8.74 | 3.96 | 20.03 | 3.42 | 42.06 | 16.13 |
+| Region256 | 9.55 | 6.78 | 0.79 | 23.24 | 3.50 | 47.14 | 11.07 |
+
+Piece 注册 p50 1.55 ms、pin 1.01 ms、revoke 1.90 ms。Region measured 为 96 Piece / 12 Source / 84 次额外复用 / noID0 / 96 leases，warmup 为 32/4/28/0/32，符合每个新文件四个固定 Region；admission/lease p50 为 0.12/0.15 ms。`sources` 是成功使用的身份数，不是 native API 调用计数。两组 destination measured 均 96 hit/0 miss，pkRet512 MiB。
+
+历史 TCP 基线 Piece5452.7、Region5922.4 MiB/s，对应本次约 -1.5%/-2.1%；不是同轮 A/B，不据此判断回退。两组 SEND/RECV 的 toREAD 相差约38 ms，也不能把端到端差异全部归因于 Cache。
+
+每 batch 使用新 Task/文件，仍包含首次 Region 注册：设计上的总注册覆盖字节仍为1 GiB，调用次数由32降到4，后续同 Region Piece 可复用且不逐 Piece 注销。注册耗时可能随字节数增长；Child 导入、业务租约、READ 和 Storage 成本仍存在。当前不是跨 batch 已预注册热 Source 的测试。原始聚合阶段/分位数不能相加推导关键路径。
+
+后续用户授权先优化：本地先修 owner 对控制 CQE 的空闲误判及不可唤醒的100µs等待，尚未提交/真机验证，不把上述数据算作优化后的结果。
+
+
+### 2026-10-20：源码复核后的统一指标限定
+
+以[本轮源码审查](../03-implementation/rm-read/urma-sendrecv-cached-performance-review.md)为准：历史表格的avgRd/peakRd/busy%是软件READ driver区间的重叠计数/占比，CQEspan来自业务完成日志；均非直接硬件WR在途/网卡利用率/硬件CQE时间。此前相关“硬件并发提高”解释过强，应改为软件driver重叠提高。数据原值不变。
+
+Cached adm不含其前面的Storage完成Piece/Task检查、当前FD打开；发送send计时只到writer channel入队。Parent Source cache与Child destination pool不同，pkRet512MiB只表示后者。单Piece READ、native envelope、post/notification字段存在包含关系，不能相加；完整批次字段为各自中位数，不能相减推导每片精确耗时。
