@@ -1,6 +1,11 @@
 # RM READ 实现状态
 
-> **2026-10-19 真机首测后修复已提交：** `ab28840` 的生产 Cached 完成入口仍误用 Piece 注销，另有 Parent 完成日志缺 task_id 导致 B7 漏计。代码 `5d443c3`、B7 `098b77d` 已统一完成分派、补 Task 日志字段并修复 warmup/sample 混计，均未 push；Storage 串行 305 passed/1 ignored，B7 138 tests passed，未再次真机。重新构建后复测，详见 [修复记录](./urma-completed-file-cache.md)。
+## 当前补充：SEND/RECV 控制实现（2026-10-20 已提交）
+
+代码 `ff3814a`、B7 `4f4b405` 已提交，配套文档随本批提交，均未 push。按用户要求先接控制层：可选 `controlTransport: sendrecv`，默认 TCP；独立控制 Jetty/CQ、32 RX + 1 TX Slot，注册 Buffer 独立预算 `controlBytes: 16MiB`。现有 READ 数据路径、piece/cached 和 Storage/GC 保持。DFUR READ 升级 **v7**，包括 TCP 模式在内均要求双端升级；TCP 用于握手及 EOF 检测，活动会话不切回 TCP 控制。Storage **310 passed/1 ignored**、Config **48 passed**、C shim **13 组**、B7 **141 tests**，两种 Client 离线构建通过。已提供 Piece/Cached Region 的 SEND/RECV 对照 case；未做真机，默认及性能结论不变。详见 [实现与测试计划](./urma-sendrecv-control.md)。以下旧版本及“尚未实施”条目为对应历史批次状态。
+
+
+> **2026-10-19 用户真机补测：** 修复提交为代码 `5d443c3`、B7 `098b77d`。用户回报 Piece / 整文件 Cached / 256 MiB Region 三组均 128/128、fallback 0；measured 整文件 96 Piece/3 Source、Region 96 Piece/12 Source，正常文件内复用符合预期。吞吐 5452.7 / 5442.7 / 5922.4 MiB/s，前导与聚合口径影响尚未隔离，不改默认 Piece。可以进入 SEND/RECV 控制通道设计/实现；同 Task 多 Child、异常租约/淘汰/关停与边界准入仍待补测。详见 [性能台账](../../04-performance/rm-read.md)。
 
 更新：2026-10-19。本页只记录当前判断。基线协议与权限边界见[RM READ 设计主文档](../../02-architecture/dragonfly-urma-rm-read-design-and-roadmap.md)，候选分支的 task 级授权与 Region 生命周期见 [Piece Region 原型](./urma-read-piece-region.md)；既有实验数据与口径见[历史 Provider 台账](../../04-performance/history/real-provider-performance-ledger.md)为准；逐批实现、命令和历史勘误见[9 月工作日志](./worklog-2026-09.md)与 [10 月实现台账](./worklog-2026-10.md)。
 
@@ -8,7 +13,7 @@
 
 普通完整文件 Cached 与范围收敛已提交代码 `ab28840`，B7 配套已提交 `596640b`，均未 push。按用户确认，撤出 TaskFileLifecycle、通用写入 Ticket/Claim/IO 改造及普通 create/GC 行为修改；不处理原 Dragonfly 历史竞态。生产 Parent 已接可选 `registration.mode: cached`，默认仍 `piece`；仅全文件 Piece 齐全、完成且在磁盘的普通 Task 进入固定 Region/整文件注册。Range 完成标记不能单独授权整文件。命中检查当前 Piece 和打开文件身份，miss 才全量检查文件。Persistent/PersistentCache 仍逐 Piece，不抽公共库。
 
-移除专用 unlink 扫描线程，保留空闲/容量淘汰、安全注销与 shutdown；GC 不调用 Fabric。unlink 后磁盘空间可能延迟释放。Storage **305 passed/1 ignored**，Config **47 passed**，Client 启用/禁用 URMA 的离线构建无 warning；未真机验证。详见 [本轮实现与范围](./urma-completed-file-cache.md)。下文 P4a/P4b 等段落均为历史批次，不代表当前仍保留其改造或前置要求。
+移除专用 unlink 扫描线程，保留空闲/容量淘汰、安全注销与 shutdown；GC 不调用 Fabric。unlink 后磁盘空间可能延迟释放。Storage **305 passed/1 ignored**，Config **47 passed**，Client 启用/禁用 URMA 的离线构建无 warning；正常路径已有顶部所述用户真机摘要，异常生命周期未据此验收。详见 [本轮实现与范围](./urma-completed-file-cache.md)。下文 P4a/P4b 等段落均为历史批次，不代表当前仍保留其改造或前置要求。
 
 ## 历史提交（2026-10-19 P3a–P4a）
 

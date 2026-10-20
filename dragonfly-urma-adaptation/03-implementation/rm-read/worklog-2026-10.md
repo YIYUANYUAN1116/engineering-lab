@@ -314,3 +314,25 @@
 - attribution 在没有 sample 日志时将 warmup 当作 legacy sample，现排除显式 warmup/sample 后再选择 legacy。B7 repo 校验已由工具提交 a96a5c4 加入 urma-cached-source，本轮补对应别名回归，不覆盖库存路径。
 
 验证：Cached 模拟回归通过；Storage 串行 **305 passed/1 ignored**；Client URMA check 通过；B7 **138 tests passed**。首次并行全量有一个未修改的 owner wake 时延断言失败，串行原断言通过，未放宽阈值。修复已提交：代码 `5d443c3`、B7 `098b77d`，均未 push，未再次真机验证。需两端同步重新构建，并使用新 run-id 重新 prepare/run；旧 warmup 失败不能作为吞吐数据，也不能仅修改 manifest 判通过。
+
+## 2026-10-19：登记三组注册策略真机结果与 SEND/RECV 开工边界
+
+- 按用户要求转录 Piece `read-registration-piece32-cc16-001`、整文件 `read-cached-file-piece32-cc16-002`、256 MiB Region `read-cached-region256-piece32-cc16-001`；完整表格见 [性能台账](../../04-performance/rm-read.md)。这是用户摘要，不是助手真机执行；实际部署 hash、manifest/evidence 尚未归档。
+- 三组 128/128、fallback 0；measured 96 Piece 的整文件/Region 分别用 3/12 个 Source、租约结束均 96。aggregate 5452.7/5442.7/5922.4 MiB/s；首片后区间均约 82 ms、pwrite envelope 约 86 ms。256 MiB headline 较 Piece +8.6%，但前导和分布有变化，不认定稳定吞吐收益，不改默认 Piece。
+- 确认现有 B7 fanout 为各 Child 生成不同 Task tag，不能作为同文件跨 Child Source 共享证据。待补同 Task 双 Child及中断、容量淘汰/关停、未完成/Range/短尾边界；仅验证 Cache 新职责。
+- 建议允许进入 SEND/RECV 控制设计与实现，保留 TCP 基线、固定注册策略做 A/B；不把旧 Storage 问题、公共库或更多性能 sweep 作为开工前置。此轮仅登记文档与计划，未修改代码、未新增远端测试、未开始 SEND/RECV 编码。文档尚未提交。
+
+
+## 2026-10-19：先实现 SEND/RECV 控制通道（尚未提交）
+
+- 用户授权“先改控制层 SEND/RECV，后面一起测”。新增可选 `controlTransport: sendrecv` / `controlBytes: 16MiB`，默认 TCP；独立 Jetty/收发 CQ 与 132 KiB 注册 Buffer，全部 native 操作继续在 Fabric owner。
+- 复用既有 READ 帧/分发/状态机，4 KiB 分包、代次/序号及有限重排、有界接收和单 SEND 在途；TCP 仅握手与 EOF watchdog。独立控制端点 ID 防止迟到 guard 影响 lane ID 复用；CQE/flush 前持有 WR/Buffer，不确定结果保留。
+- DFUR READ 升为 v7，拒绝 v6，两端含 TCP 模式均须升级；bulk READ、注册 Cache、Storage/GC 及公共库范围不变。
+- B7 新增 Piece/Cached Region SEND/RECV 两个 case，核对两端实际 `control_transport=Sendrecv`，保留内容/零 fallback/生命周期/复用门禁。无需改基础模板，旧 case 显式 TCP；工具 inventory 未改。
+- 离线 Storage **310 passed/0 failed/1 ignored**（串行，既有 socket 测试需放开本地 socket）、Config **48 passed**，Client 两种构建通过；C shim **13 组**；B7 **141 tests**。补分包、重排、版本/模式拒绝、错代次及迟到取消回归。尚未真机、未提交、未 push，不宣称性能收益。
+- 后续先双端冒烟/安全关闭，再做相同注册策略 A/B、低 credit/接收拥塞、取消/flush、多 Child 与 Cache 压力边界。详见 [控制通道实施说明](./urma-sendrecv-control.md)。
+
+
+## 2026-10-20：提交 SEND/RECV 控制与配套验证
+
+按用户要求提交代码 `ff3814a`、B7 `4f4b405`；配套文档及此前尚未提交的 Piece/整文件/256 MiB Region 三组真机性能台账随本批提交。提交前核对三仓范围及 diff 检查，未混入 inventory 改动，未重复执行真机测试。此前离线验证结果保持；默认 TCP、DFUR READ v7 双端升级要求不变。均未 push，真实 provider SEND/RECV/flush/拥塞及性能 A/B 待后续统一验收。

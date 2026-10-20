@@ -101,3 +101,15 @@ Parent 完成日志增加已存在的 Source 身份（registry/sequence，不含
 - attribution 在没有 sample 日志时将 warmup 当作 legacy sample，现排除显式 warmup/sample 后再选择 legacy。B7 repo 校验已由工具提交 a96a5c4 加入 urma-cached-source，本轮补对应别名回归，不覆盖库存路径。
 
 验证：Cached 模拟回归通过；Storage 串行 **305 passed/1 ignored**；Client URMA check 通过；B7 **138 tests passed**。首次并行全量有一个未修改的 owner wake 时延断言失败，串行原断言通过，未放宽阈值。修复已提交：代码 `5d443c3`、B7 `098b77d`，均未 push，未再次真机验证。需两端同步重新构建，并使用新 run-id 重新 prepare/run；旧 warmup 失败不能作为吞吐数据，也不能仅修改 manifest 判通过。
+
+## 2026-10-19：正常路径真机摘要与下一阶段
+
+用户回报 Piece、整文件 Cached、256 MiB Region 三组 128/128、fallback 0。Measured 的 96 Piece 分别在 Cached 两组使用 3/12 个 Source，租约完成均 96。吞吐 5452.7/5442.7/5922.4 MiB/s，首片后完成区间 81.73/82.31/82.28 ms，pwrite envelope 85.52/86.21/86.61 ms；不将 aggregate 差异全部归因于缓存，默认仍 Piece。完整转录与口径见 [性能台账](../../04-performance/rm-read.md)。
+
+建议最小余测，仅围绕 Cache 新增职责：
+
+1. **同 Task 双 Child：** 读取同一 Parent 文件实例，实际共用同一组 Source；先正常共享，再中断一个 Child，另一个仍能完成。核对 Source 不因单 Child 退出提前注销；原生状态不确定时可按现有契约保留。现有 B7 fanout 是各 Child 不同 Task tag，需要新增同 Task 用例。
+2. **容量/淘汰与关停：** 降低缓存容量制造压力，验证活跃 Source 不提前释放、空闲 Source 可安全淘汰、正常关停清理与不确定状态保留；资源预算不能在 native 清理前归还。刻意压力下允许原有明确拒绝/回退，不要求人为设低预算仍零回退。
+3. **准入边界：** 正在下载/仅 Range 完成的文件仍走 Piece；完整文件的短尾 Piece、短尾 Region 正常注册/读取。只验证 Cached 选择和范围，不扩展为 Storage 历史竞态治理。
+
+可以开始 SEND/RECV 控制通道设计和实现，不等待完整性能 sweep 或公共库。TCP 保持功能/性能基线；在切换默认通道或宣称生产验收前完成上述必要回归以及 SEND/RECV 自身的收发/CQE/取消门禁。当前三组不是同 Task 多 Child 或跨批次纯热缓存证据，完整 manifest/日志与部署 hash 尚未归档。

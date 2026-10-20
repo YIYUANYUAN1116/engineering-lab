@@ -1,5 +1,9 @@
 # Dragonfly URMA 注册缓存与控制通道实施计划
 
+## 最新进度：P5 控制通道已接入，真机待验收（2026-10-19）
+
+代码 `ff3814a`、B7 `4f4b405` 于 2026-10-20 提交，配套文档随本批提交，均未 push。用户授权先实现 SEND/RECV、后续统一测试。本轮实现可选 native 控制端点和既有控制帧字节流适配，默认 TCP；DFUR READ v7 要求双端升级。独立控制队列与 Buffer 预算，不改 READ/Storage/注册策略，不抽公共库。离线 Storage 310 passed/1 ignored、Config 48 passed、shim 13 组、B7 141 tests；硬件收发、拥塞、取消/flush、多 Child 与性能 A/B 尚待完成，P5 未验收。详见 [实现说明](./urma-sendrecv-control.md)。以下历史进度以本段及已完成文件 Cache 收敛记录为准。
+
 ## 当前范围调整（2026-10-19）
 
 用户确认本轮仅实现普通 Task 完整文件 Cached：复用 Storage 完成判断和文件打开接口，miss 验证全文件，固定 Region/整文件注册，hit 复用 Segment。默认 piece；Persistent/PersistentCache 仍 Piece。普通 create/GC、写入和 Claim 语义恢复，不将原有历史竞态修复作为前置；专用 unlink scanner 撤出，保留 Cache 自身的引用、空闲/容量淘汰和安全注销/shutdown。SEND/RECV、公共库、磁盘压力通知均为后续独立工作。以下 P4a/P4b 内容是历史记录，当前按 [收敛后的实现](./urma-completed-file-cache.md) 执行。
@@ -93,6 +97,8 @@ P2b已实现私有ReadSourceCache owner核心并接ReadOwners worker结果/退�
 验收：删除后同Task重建、open后unlink、注册中删除、范围占位/miss/租约竞态、三类Task隔离、hard link、注销失败、磁盘保留及shutdown。上述条件验证前不启用cached生产模式。后续如后台检测回收延迟不足，再单独评估加速通知。
 
 ### P5：SEND/RECV控制通道
+
+**2026-10-19 开工判断：** 用户三组补测已支持普通完整文件的正常 Cached 传输和文件内共享，见 [对照台账](../../04-performance/rm-read.md)。允许进入 P5 设计/实现；Cached 的同 Task 双 Child/中断、容量回收与关停、未完成/Range/短尾边界作为独立余测，不扩大 Storage 修改。P5 先明确控制 endpoint/队列与最小 native ABI，复用现有状态机和编码，保留 TCP；不将 9–17 ms Offer 等待视为纯 TCP 开销，不承诺迁移即提升端到端吞吐。控制模式性能比较固定注册策略，先用 256 MiB Region 候选作同条件对照。
 
 范围：最小native SEND/RECV ABI、控制buffer与额度、CQE路由、控制消息适配器；不恢复旧bulk session/pipeline。
 

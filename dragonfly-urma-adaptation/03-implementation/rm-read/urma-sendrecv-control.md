@@ -1,0 +1,78 @@
+# RM READ：可选 SEND/RECV 控制通道
+
+日期：2026-10-19。分支：`urma-cached-source`。2026-10-20 已提交代码 `ff3814a`、B7 `4f4b405`，配套文档随本批提交，均未 push；没有真机验收或性能结论。
+
+## 范围
+
+Parent/Child 的 BufferReady、SegmentOffer、ReadDone、Done 等现有 READ 控制帧可选择通过 URMA SEND/RECV 传输。复用现有帧编码、身份检查和传输状态机；bulk 数据仍使用 READ。注册策略 piece/cached、Storage 写入及普通 GC 保持原逻辑。没有抽公共 Rust 库，也没有重构 Storage 生命周期。
+
+默认 `controlTransport: tcp`，显式开启才走 SEND/RECV。TCP 仍用于初始握手交换 descriptor，并保留为连接断开检测；握手后不承载 SEND/RECV 会话的控制帧，不在活动会话内静默切回 TCP。原有外层下载失败回退策略仍然存在，B7 要求 fallback=0。
+
+## 配置与兼容性
+
+两端相同配置，例如：
+
+```yaml
+storage:
+  server:
+    urma:
+      read:
+        controlTransport: sendrecv
+        controlBytes: 16MiB
+```
+
+其它 URMA 必需配置沿用当前模板。`controlBytes` 默认 16 MiB，是每进程独立控制 Buffer 预算，不从 sourceBytes/destinationBytes 扣除。每个控制端点预投 32 个 4 KiB RECV Slot，加 1 个 4 KiB SEND Slot，物理注册共 132 KiB；预算不足拒绝创建。预算只覆盖控制注册 Buffer，不代表进程全部堆内存、CQ 或 provider 元数据。
+
+DFUR READ **v7** 新增控制传输能力协商，两端模式必须一致；descriptor 格式版本仍 1，discovery 仍 4。**TCP 模式也要求两端同时升级，拒绝 v6 及更早版本。** 不通过复用版本号兼容不同 wire。
+
+## 调用与队列
+
+1. TCP Connect/Connected 交换 READ descriptor 和独立控制 descriptor；先预投 RECV，再发布端点。
+2. 每条 lane 独立控制 Jetty、SEND CQ、RECV CQ，与 READ endpoint/WR credit 分离。
+3. `sendrecv_control.rs` 把现有字节流分为不超过 4096 B 的 SEND 包，16 B 头携带 session generation 和单向递增序号，数据最多 4080 B。有限重排窗口 32，拒绝错代次、重复和越界包。
+4. `native_control.rs` 管理 Slot、WR、CQE 和关闭。单 lane 仅一个 SEND 在途，CQE 到达后才允许复用 TX Slot；接收通道有界，消费跟不上时保留已完成 RX Slot，等消费后补投。
+5. `ReadLaneControl` 仍负责业务帧分发、每 Piece 路由及超时；新的适配器只替换传输。
+
+所有 native 创建、post、poll 和关闭仍由现有 Fabric owner 执行，原生句柄不跨线程共享；sourceWorkers 只负责原有注册/注销。控制 CQ 加入 owner 推进循环，不因 READ 暂无 WR 而停止轮询。尚未把 poll 拆成独立线程。
+
+端点有独立的进程内递增 ID，命令/取消 guard 同时核对 lane ID 和控制端点 ID，防止 lane ID 复用后的迟到取消关闭新端点。
+
+## 资源关闭
+
+- 正常桥接 EOF、TCP 断连、协议错误或取消会停止新 SEND，并将控制 Jetty/JFR 转 ERROR，继续 poll。
+- 对明确拒绝的 native post 不保留 WR；成功或结果不确定的 post 都继续持有 WR 和 Buffer。
+- 仅对应 CQE 或匹配端点/CQ 的终结 flush 证据允许回收已提交 WR。完成前不注销 Buffer，不提前关闭 target/Jetty/CQ。
+- 无法确认注册或 flush/关闭失败时继续保留资源和预算，参与 Runtime 关停判定。超时不是 DMA 已停止的证明。
+- 控制失败通过字节流 EOF/错误触发原有 lane 失败处理，不修改 cached Source 的共享租约规则。
+
+普通关停不伪造协议错误日志；实际错误保留诊断。社区 PR 前仍须执行[实验日志清理提醒](./status.md#社区-pr-前必须提醒删除实验日志与数据埋点)。
+
+## 已完成的离线验证
+
+- Storage：310 passed / 0 failed / 1 ignored（包含原有本地 TCP 测试，串行运行）。
+- Config：48 passed；Client 启用与禁用 URMA 的 offline check 通过。
+- C shim：13 组通过，覆盖 SEND/RECV 成功、明确拒绝、不确定提交、边界及 WR 存活期间禁止释放 Buffer。
+- 新增握手模式/版本拒绝、有限重排、descriptor 截断、20 KiB 字节流跨包传输、错误代次及迟到 guard 不关闭替换端点的回归。
+- B7：141 tests passed，新增实际协商校验，不接受仅配置开启的证据。
+
+这些测试使用现有无硬件 Runtime 测试、模拟 owner 命令和 native API 替身，不能证明真实 provider 的 SEND/RECV、flush 或拥塞行为。
+
+## B7 与后续真机门禁
+
+工具仓库 `urma-b7` 增加：
+
+| SEND/RECV case | TCP 对照 |
+|---|---|
+| `read-sendrecv-piece32-cc16` | `read-registration-piece32-cc16` |
+| `read-cached-region256-sendrecv-piece32-cc16` | `read-cached-region256-piece32-cc16` |
+
+均为 1 GiB 文件、32 MiB Piece、CC16、workers0，warmup1 + sample3。默认模板无需修改；case overlay 设置模式和预算，旧 READ case 显式恢复 TCP，避免基础 YAML 遗留配置污染。B7 从两端完整日志核对 `control_transport=Sendrecv`，写入 `result.controlEvidence`，继续校验内容、零 fallback、生命周期及 Cached 复用。命令见工具 README 的 SEND/RECV 章节，绑定 `192-223`。
+
+真机按以下顺序执行，失败先定位，不放宽门禁：
+
+1. 双端同版本，Piece + SEND/RECV 冒烟，确认内容、两端实际模式、零 fallback 和进程安全关闭。
+2. 相同注册策略做 TCP/SENDRECV A/B，再测 Cached Region。保留原始日志、manifest 和环境版本；先看正确性，再比较 READ/控制等待、Storage 及端到端时间。
+3. 低 READ credit、接收消费拥塞、取消/断连/flush/重连；验证终结消息和关闭能推进，旧 guard 不影响新连接。
+4. 同 Task 多 Child（中断其中一个）、预算压力/淘汰/shutdown、未完整文件和短尾 Piece；之后扩展 1→7/7→1。
+
+当前 Cached 数据不能证明控制面是主瓶颈；本轮不承诺 SEND/RECV 吞吐提升，不改变默认注册策略或线程数。
