@@ -76,3 +76,14 @@ DFUR READ **v7** 新增控制传输能力协商，两端模式必须一致；des
 4. 同 Task 多 Child（中断其中一个）、预算压力/淘汰/shutdown、未完整文件和短尾 Piece；之后扩展 1→7/7→1。
 
 当前 Cached 数据不能证明控制面是主瓶颈；本轮不承诺 SEND/RECV 吞吐提升，不改变默认注册策略或线程数。
+
+
+## 2026-10-20：首次 SEND/RECV 真机失败与 CQE opcode 修正（已提交）
+
+用户运行 `read-sendrecv-piece32-cc16`，内容匹配但 B7 不认可 URMA Piece 证据；汇总无成功 Parent/Child URMA 阶段，samples fallback=96、warmup fallback=32。4114.7 MiB/s 不能作为 SEND/RECV 成功吞吐，实际两端原始错误日志尚待补充。
+
+源码确认一个必然误判正常 udma CQE 的缺陷：`native_control::complete` 把 WR 提交 opcode `URMA_OPC_SEND=0x40` 当作完成 opcode。UMDK `urma_opcode.h` 定义接收完成为 `URMA_CR_OPC_SEND=0x00`，`udma_u_parse_opcode_for_res` 按此填接收 opcode；`udma_u_parse_cqe_for_send` 不填发送 opcode，shim 零初始化其值。旧条件会拒绝正常的首个完成并关闭控制通道，与全量 fallback 现象一致；尚未用本次原始日志确认是否有更早错误。
+
+修正只在成功 RECV 校验 `URMA_CR_OPC_SEND`，SEND 继续用原有 context、方向、队列与端点路由核对；event/context/失败状态及 CQE/flush 前资源保留不放宽。常量通过 shim 对实际 UMDK 枚举做 static assert。新增两个回归覆盖真实零值 SEND/RECV、错误 WR opcode、无效 context、错队列及非普通完成；2 passed，C shim 13 组通过。原测试只验证 post/所有权与模拟桥接，未覆盖真实 CQE opcode，属于此前验证遗漏。
+
+双端更新并重编译后，用新 run-id 重跑同一 case，先要求完整 URMA 成功、fallback=0、实际模式与安全关闭，再做吞吐比较。本次修正已提交代码 `a1fb4a7`，配套台账随本批提交，均未 push；未真机复验，不改 B7 成功门禁。
