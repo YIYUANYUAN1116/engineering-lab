@@ -394,3 +394,50 @@ Storage 离线完整 **312 passed/0 failed/1 ignored**（串行，既有 TCP 测
 按用户要求提交：代码 `49521cc`（owner可唤醒等待/控制CQE活跃计数）、`94c4254`（B/C test-only带宽入口）；工具 `0c4a7dc`（P0指标及B/C launcher/README）。配套源码审查、测量说明及此前用户SENDRECV结果台账随本次文档提交。上文“未提交”保留为阶段记录，以本节为当前提交状态。
 
 提交前核对三仓范围及diff检查；沿用已完成的Storage315 passed/3 ignored、工具151 passed结果，没有新增真机或性能收益结论。均未push。
+
+
+## 2026-10-20：C 探针控制 RECV 关闭失败修正（未提交）
+
+用户 C-003 日志表明 Child 测量后 shutdown 卡住：endpoint WR=0、read_drained=true，独立控制端点仍 rx_wrs=32/tx_wrs=0、closing=true、last_error=None；Parent UnexpectedEof 是 Child 未发送 FINISHED 的后续错误。本地 provider ERROR 转换成功不作为所有预投 RECV 退休证明。
+
+修正专用控制端点的 RECV-only 关闭路径：先停止新投递、确认无 SEND、解除 imported target；shim 再验证 ERROR/no-target/仅控制 RECV 计数，成功同步删除 native Jetty/JFR 后才释放余下 RECV 的软件引用。WR arena/Buffer 始终保留至删除成功；部分删除失败不重试或继续 poll 不确定句柄，仍使 shutdown 失败且不输出成功带宽。普通 READ WR 仍依 CQE/flush，不用超时伪造完成。依据本地 UMDK perftest 删除路径和 udma 删除成功后清理关联 CQ 的实现。
+
+C shim14组通过（新增删除成功、两个删除阶段失败、有target/非RECV工作拒绝及Buffer/WR保留）；Storage全量316 passed/3 ignored，fmt/diff通过。尚未远端复测。两端需同步native_control.rs及ffi/mod.rs、ffi/shim.c、ffi/shim.h后换新日志C-004运行。此前Git元数据兼容修正及探针预算修正不因本次关闭修正失效。
+
+
+## 2026-10-20：B 固定源工作集对照（未提交）
+
+用户回报B28.1287 GiB/s /241.6238 Gbps、C23.8925 GiB/s /205.2353 Gbps，均integrity/shutdown成功；perftest基线48070.57 MiB/s（源码虽标MB但按2^20换算），单独-K1为48070.50、单独-C16为48070.42，当前样本未显示token/CQ深度能解释A→B差距。非助手真机执行，未归档原始两端日志/binary身份，不宣称统计稳定性。
+
+源码确认当前perftest大消息重复固定32 MiB源/目的地址；B轮转1 GiB源、16个独立目的Buffer共512 MiB。按用户授权补B-only `--source-pattern fixed`：只修改预热和测量的源Piece索引为0，保留1 GiB文件/四Region注册及import、独立目的窗口、全文件前后CRC和关闭门禁。默认sequential；C拒绝fixed，两端签名包含pattern；launcher要求CONFIG证明fixed以拒绝旧binary静默忽略环境变量。README附两端命令。
+
+工具155项回归通过；真机fixed未运行，尚未提交。只改test-only探针及launcher/测试/README，不修改生产传输或Storage。
+
+
+## 2026-10-20：B 未退休 WR、post/poll 与补投观测（未提交）
+
+用户固定源B回报26.5406 GiB/s /227.9824 Gbps，8508个32 MiB Piece，10.017653750s，integrity/shutdown通过。单次结果没有显示缩小源工作集能解释A→B差距，也不足以认定固定源必然降速。
+
+按用户授权只给test-only B增加汇总：已接受post起点至CQE被poll观察的时间加权未退休深度/峰值/满窗口及零计数时长、空poll调用比例、post调用累计/均值/最大值、post→CQE均值/min/max，以及目的Slot的CQE观察→下一post补投间隔。复用现有post与CQE主机时间戳，空poll不额外读钟；不保存逐WR样本或输出逐WR日志，仅校验及双方关闭通过后输出URMA_BW_NATIVE。计数包含设备已完成但尚未poll的WR，不称硬件队列或链路利用率；空poll比例不代表CPU空闲。
+
+新增离线回归用确定事件时间轴核对深度积分、同批CQE、post时长及补投间隔，并校验各WR post→CQE之和等于未退休深度的时间积分。生产传输、Storage和launcher通过门禁不变。README补字段定义及取日志命令，尚无新增观测真机结果。
+
+
+## 2026-10-20：独立 perftest 目的范围对照工具（未提交）
+
+用户B-fixed-002回报24.1937 GiB/s /207.8225 Gbps；7757 WR、10.019387130s，avg_unretired15.985/peak16、full_window99.800%、空poll99.991%、post累计4.505ms/均值0.581µs、补投均值0.132µs/max8.280µs、post→CQE均值20646.751µs。用户日志integrity/shutdown通过。软件窗口基本填满、补投快；不能将软件未退休数称硬件在途或把post→CQE全部算纯DMA。
+
+按用户授权新增工具build_read_perftest_slots.py、read_perftest_slots.h及离线测试。复制UMDK perftest源码到新目录后精确patch两个文件、构建独立binary，原源码/安装版本不变。一个binary用URMA_BW_DST_LAYOUT=shared|slots，仅变目的访问范围：共享32 MiB或16×32 MiB独立范围；两者统一544 MiB匿名分配/注册、触页和Slot/CQE身份回收，源固定32 MiB。使用原生post/poll主循环，限制单Jetty/RM/CTP/32MiB/depth16/post-list1/CQmod1/duration；不假设CQE按序。构建manifest存原/修改源码及binary哈希。
+
+先要求新shared仍接近原版，再比较slots；否则扩大注册/触页或环境变化仍是混杂因素。slots是一Segment内独立范围，B是多个Segment，不宣称完全等价；保留perftest原校验语义并输出integrity=not-checked，不伪造B/C式CRC/shutdown证明。
+
+本地用真实UMDK源码编译成功；工具157项通过，包括C Slot耗尽、重复/错context、乱序完成后精确复用、地址不重叠及1万次回收。没有真机或生产代码改动，尚未提交；命令和链接库核对说明见工具README。
+
+
+## 2026-10-20：参考 transport-lab 的单 Segment 独立范围对照（未提交）
+
+按用户要求只读核对urma-transport-lab源码及历史记录：fixed-TX的389–406 Gbps是64 KiB SEND/RECV、RC/RTP；仅TX别名复用，RX是单Segment内独立Slot。因此不能断言“独立目的范围必然导致半带宽”。lab后续RM/RTP READ记录只验证正确性/生命周期，无400 Gbps READ带宽证明；不拿历史SEND结果替代当前RM/CTP READ。
+
+用户授权后，仅B test-only模块和launcher新增--destination-layout segments|contiguous。默认保留16个32 MiB Segment，对照为1个512 MiB Segment/16个独立范围，总窗口、源、WR/Slot并发、post/poll及前后CRC/双方shutdown不变。分配/注册形态会影响物理页与NUMA，尚不能将将来的差异直接归因Segment数量。共用Slot范围表驱动READ偏移和CRC切片，每个Segment唯一所有者，验证/排空后关闭一次；小文件校验至少覆盖全部目的Slot。
+
+两端签名包含layout，C拒绝contiguous，CONFIG/NATIVE/metadata标layout；launcher核对实际Child单Segment分配和Slot/注册字节一致，旧binary不误判通过。无需节点提供perftest源码；两端预构建和完整命令在工具README。Rust探针4 passed/2 ignored，工具159项通过；测试覆盖1/16/64 Slot独立/连续范围、边界/短buffer拒绝、模式拒绝、签名差异及实际分配证据门禁。没有真机、没有生产代码/Storage改动，未提交。

@@ -44,3 +44,24 @@ C 的 Piece/digest 元数据来自固定完成文件 fixture；不启动 schedul
 ## 离线验证
 
 Storage `cargo test -p dragonfly-client-storage --features urma --lib --offline -- --test-threads=1`：315 passed，3 ignored（含两个新增真机入口）。新增三项覆盖参数/计时边界、带宽单位和 native CQE 身份检查。工具 `test_b7` + `test_read_bandwidth_probe`：151 passed；含五项 launcher 参数、dry-run、Cargo artifact、成功证据及 build-only 回归。fmt/diff 检查通过。没有真实 provider 带宽结果。
+
+
+## 固定源工作集对照（2026-10-20，未提交）
+
+B新增`--source-pattern fixed`，默认sequential。只令预热和计时阶段反复读Piece0；全文件注册、import和16个独立目的Buffer保持，前后完整性校验仍覆盖全部Piece。C不支持fixed，两端签名/CONFIG核对pattern。实际命令见工具README“B 固定源工作集对照”。目前尚无fixed真机结果。
+
+这是源访问工作集对照，不能单独区分缓存/地址翻译/内存带宽，不复刻perftest在途WR共写同一个目的Buffer的方式，也不能由现有A→B差距直接认定Rust/shim损耗。
+
+
+## perftest 目的范围对照（2026-10-20，未提交）
+
+B观察软件未退休深度持续接近16且补投快之后，新增独立perftest实验构建器。工具README“perftest 独立目的范围对照”包含两端构建和运行命令。先比较原版与新shared，再比较同一新binary的shared/slots；两种新模式使用相同544 MiB分配/注册/触页与Slot回收，仅目的活跃范围32/512 MiB不同，源固定32 MiB。原始UMDK源码及已安装工具不修改。
+
+本地源码构建/离线测试通过，真机未运行。实验仍为perftest原数据验证语义，不新增B/C完整性和双方shutdown门禁。新shared若也比原版低，不能把slots差距直接归因目的工作集；需同时核对库版本、NUMA、注册及触页变化。
+
+
+## B 单 Segment 目的布局（2026-10-20，未提交）
+
+新增--destination-layout segments|contiguous，默认segments。保持总512 MiB、16个独占32 MiB目的Slot及所有READ/校验/关闭语义；仅从16个分配/注册改成一个大分配/注册并按offset划分。参考lab单Segment RX布局，不复用其SEND benchmark或引入共享库。当前无真机性能结论，分配/注册变化和NUMA页布局仍需后续区分。
+
+源码、两端预构建/运行及分配证明说明见工具README“B 单 Segment 目的窗口对照”。此路径只需现有Rust构建环境，不依赖节点perftest源码。
