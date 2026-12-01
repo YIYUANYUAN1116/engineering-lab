@@ -1,0 +1,495 @@
+{
+ "environment": "main",
+ "trajectory": [
+  {
+   "action": "ln -sfn /spectral /testbed && ls /testbed | head -3; go clean -cache 2>/dev/null; rm -rf /testbed/target /testbed/dist /testbed/build /testbed/out /testbed/.gradle /testbed/node_modules/.cache 2>/dev/null; find /testbed -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null; find /testbed -name '*.tsbuildinfo' -delete 2>/dev/null; find /testbed -name '*.o' -delete 2>/dev/null; true; rm -rf /tmp/jest_* /testbed/node_modules/.vite /testbed/.parcel-cache /testbed/.eslintcache 2>/dev/null; true",
+   "thought": "软链对齐原版 trace 的 /testbed 路径",
+   "response": "",
+   "delay_time": 0.0
+  },
+  {
+   "action": "find /testbed -type f -name \"*.ts\" -o -name \"*.js\" | grep -E \"(lint|rule|function)\" | head -20",
+   "thought": "I'll start by exploring the repository structure to understand the codebase and locate the relevant files for fixing this issue.",
+   "response": "I'll start by exploring the repository structure to understand the codebase and locate the relevant files for fixing this issue.",
+   "delay_time": 4.51,
+   "delay_time_orig": 4.16,
+   "prompt_tokens": 1929,
+   "output_tokens": 116
+  },
+  {
+   "action": "ls -la /testbed",
+   "thought": "Let me look at the actual source files in the testbed directory:",
+   "response": "Let me look at the actual source files in the testbed directory:",
+   "delay_time": 3.08,
+   "delay_time_orig": 5.64,
+   "prompt_tokens": 2329,
+   "output_tokens": 69
+  },
+  {
+   "action": "ls -la /testbed/packages",
+   "thought": "",
+   "response": "",
+   "delay_time": 3.07,
+   "delay_time_orig": 5.44,
+   "prompt_tokens": 3614,
+   "output_tokens": 56
+  },
+  {
+   "action": "find /testbed -name \"lintNode.ts\" -o -name \"lint-node.ts\" | grep -v node_modules",
+   "thought": "Based on the PR description, the issue is related to how the `field` attribute is handled when invoking multiple functions in a rule. The PR description mentions \"runner/lintNode.ts\" as the location where the context object is built. Let me search for this file:",
+   "response": "Based on the PR description, the issue is related to how the `field` attribute is handled when invoking multiple functions in a rule. The PR description mentions \"runner/lintNode.ts\" as the location where the context object is built. Let me search for this file:",
+   "delay_time": 5.73,
+   "delay_time_orig": 9.67,
+   "prompt_tokens": 3990,
+   "output_tokens": 132
+  },
+  {
+   "action": "cat /testbed/packages/core/src/runner/lintNode.ts",
+   "thought": "Perfect! Let me examine this file:",
+   "response": "Perfect! Let me examine this file:",
+   "delay_time": 3.65,
+   "delay_time_orig": 9.8,
+   "prompt_tokens": 4154,
+   "output_tokens": 68
+  },
+  {
+   "action": "find /testbed/packages/core/src -name \"types.ts\" -o -name \"types.d.ts\" | head -5",
+   "thought": "Now I can see the issue! Looking at the code, when iterating through the `rule.then` array (line 19), the `fnContext.path` is being modified (line 25) but it's not being reset between different function invocations. \n\nThe problem is:\n1. `fnContext` is created once with `path: givenPath` (line 15)\n2. For each `then` clause, if there's a field, the path gets extended (line 25)\n3. But this modified path persists to the next `then` clause\n\nLet me check the types to better understand the structure:",
+   "response": "Now I can see the issue! Looking at the code, when iterating through the `rule.then` array (line 19), the `fnContext.path` is being modified (line 25) but it's not being reset between different function invocations. \n\nThe problem is:\n1. `fnContext` is created once with `path: givenPath` (line 15)\n2. For each `then` clause, if there's a field, the path gets extended (line 25)\n3. But this modified path persists to the next `then` clause\n\nLet me check the types to better understand the structure:",
+   "delay_time": 8.61,
+   "delay_time_orig": 7.04,
+   "prompt_tokens": 5344,
+   "output_tokens": 205
+  },
+  {
+   "action": "cat /testbed/packages/core/src/types.ts | head -100",
+   "thought": "",
+   "response": "",
+   "delay_time": 3.8,
+   "delay_time_orig": 3.1,
+   "prompt_tokens": 5589,
+   "output_tokens": 58
+  },
+  {
+   "action": "find /testbed/packages/core/src -name \"*.ts\" | grep type",
+   "thought": "",
+   "response": "",
+   "delay_time": 4.09,
+   "delay_time_orig": 8.7,
+   "prompt_tokens": 5684,
+   "output_tokens": 66
+  },
+  {
+   "action": "cat /testbed/packages/core/src/types/index.ts",
+   "thought": "",
+   "response": "",
+   "delay_time": 3.77,
+   "delay_time_orig": 3.11,
+   "prompt_tokens": 5818,
+   "output_tokens": 55
+  },
+  {
+   "action": "cat /testbed/packages/core/src/types/function.ts",
+   "thought": "",
+   "response": "",
+   "delay_time": 3.91,
+   "delay_time_orig": 9.28,
+   "prompt_tokens": 5922,
+   "output_tokens": 58
+  },
+  {
+   "action": "cat > /testbed/reproduce_issue.js << 'EOF'\nconst Spectral = require('@stoplight/spectral-core').default;\nconst path = require('path');\n\n// Define custom functions\nfunction Print1(targetValue, options, context) {\n    console.log(\"Print1\", JSON.stringify(context.path));\n}\n\nfunction Print2(targetValue, options, context) {\n    console.log(\"Print2\", JSON.stringify(context.path));\n}\n\n// Create a simple test document\nconst testDocument = {\n    Example1: {\n        title: \"Example1\",\n        description: \"Example1\",\n        type: \"string\",\n        enum: [\"enum11\", \"enum12\"],\n        example: \"enum12\"\n    },\n    Example2: {\n        title: \"Example2\",\n        description: \"Example2\",\n        type: \"string\",\n        enum: [\"enum21\", \"enum22\"],\n        example: \"enum22\"\n    }\n};\n\n// Create spectral instance\nconst spectral = new Spectral();\n\n// Set up ruleset with field on first function (the problematic case)\nconst ruleset = {\n    functions: {\n        Print1,\n        Print2\n    },\n    rules: {\n        'bug-fields': {\n            given: '$.*',\n            then: [\n                {\n                    field: 'title',\n                    function: 'Print1'\n                },\n                {\n                    function: 'Print2'\n                }\n            ]\n        }\n    }\n};\n\nspectral.setRuleset(ruleset);\n\nconsole.log('Testing with field on FIRST function (problematic case):');\nconsole.log('Expected behavior:');\nconsole.log('  Print1 [ \\'Example1\\', \\'title\\' ]');\nconsole.log('  Print2 [ \\'Example1\\' ]');\nconsole.log('  Print1 [ \\'Example2\\', \\'title\\' ]');\nconsole.log('  Print2 [ \\'Example2\\' ]');\nconsole.log('\\nActual behavior:');\n\nspectral.run(testDocument).then(results => {\n    console.log('\\nResults:', results.length, 'issues found');\n});\nEOF\n",
+   "thought": "Now let me create a reproduction script to verify the issue before fixing it:",
+   "response": "Now let me create a reproduction script to verify the issue before fixing it:",
+   "delay_time": 24.12,
+   "delay_time_orig": 6.51,
+   "prompt_tokens": 6361,
+   "output_tokens": 660
+  },
+  {
+   "action": "cd /testbed && node reproduce_issue.js",
+   "thought": "",
+   "response": "",
+   "delay_time": 4.18,
+   "delay_time_orig": 9.07,
+   "prompt_tokens": 7040,
+   "output_tokens": 55
+  },
+  {
+   "action": "cat /testbed/packages/core/src/index.ts | head -30",
+   "thought": "Let me check how to properly import Spectral:",
+   "response": "Let me check how to properly import Spectral:",
+   "delay_time": 4.73,
+   "delay_time_orig": 7.9,
+   "prompt_tokens": 7291,
+   "output_tokens": 69
+  },
+  {
+   "action": "cat /testbed/packages/core/src/spectral.ts | head -50",
+   "thought": "",
+   "response": "",
+   "delay_time": 4.62,
+   "delay_time_orig": 7.54,
+   "prompt_tokens": 7462,
+   "output_tokens": 64
+  },
+  {
+   "action": "ls -la /testbed/packages/core/",
+   "thought": "Let me check if there's a built version:",
+   "response": "Let me check if there's a built version:",
+   "delay_time": 4.89,
+   "delay_time_orig": 6.19,
+   "prompt_tokens": 8169,
+   "output_tokens": 65
+  },
+  {
+   "action": "ls -la /testbed/packages/core/dist/",
+   "thought": "",
+   "response": "",
+   "delay_time": 4.7,
+   "delay_time_orig": 5.87,
+   "prompt_tokens": 8512,
+   "output_tokens": 56
+  },
+  {
+   "action": "find /testbed -path \"*/node_modules\" -prune -o -name \"*.test.ts\" -type f | grep -E \"(lint|rule)\" | head -5",
+   "thought": "Let me look at existing tests to understand how to properly test this:",
+   "response": "Let me look at existing tests to understand how to properly test this:",
+   "delay_time": 6.7,
+   "delay_time_orig": 5.47,
+   "prompt_tokens": 9212,
+   "output_tokens": 109
+  },
+  {
+   "action": "find /testbed/packages/core -name \"*.test.ts\" | head -5",
+   "thought": "",
+   "response": "",
+   "delay_time": 5.34,
+   "delay_time_orig": 6.8,
+   "prompt_tokens": 9426,
+   "output_tokens": 66
+  },
+  {
+   "action": "cat /testbed/packages/core/src/__tests__/spectral.test.ts | head -100",
+   "thought": "",
+   "response": "",
+   "delay_time": 5.39,
+   "delay_time_orig": 6.66,
+   "prompt_tokens": 9582,
+   "output_tokens": 66
+  },
+  {
+   "action": "find /testbed/packages/core/src/runner -name \"*.test.ts\"",
+   "thought": "Good! Now let me check if there are tests for the runner or lintNode:",
+   "response": "Good! Now let me check if there are tests for the runner or lintNode:",
+   "delay_time": 6.26,
+   "delay_time_orig": 8.36,
+   "prompt_tokens": 10580,
+   "output_tokens": 82
+  },
+  {
+   "action": "cat /testbed/packages/core/src/runner/lintNode.ts",
+   "thought": "Let me understand the issue better by looking at the current implementation again and understanding what needs to be fixed:",
+   "response": "Let me understand the issue better by looking at the current implementation again and understanding what needs to be fixed:",
+   "delay_time": 6.31,
+   "delay_time_orig": 3.79,
+   "prompt_tokens": 10729,
+   "output_tokens": 82
+  },
+  {
+   "action": "cat > /testbed/test_field_bug.test.ts << 'EOF'\nimport { Spectral } from './packages/core/src/spectral';\n\ndescribe('field attribute bug', () => {\n  test('field should not leak between multiple functions in same rule', async () => {\n    const paths: string[][] = [];\n    \n    const Print1 = (_targetValue: any, _options: any, context: any) => {\n      paths.push(['Print1', ...context.path]);\n    };\n    \n    const Print2 = (_targetValue: any, _options: any, context: any) => {\n      paths.push(['Print2', ...context.path]);\n    };\n    \n    const spectral = new Spectral();\n    \n    // Test case 1: field on first function\n    spectral.setRuleset({\n      functions: { Print1, Print2 },\n      rules: {\n        'test-rule': {\n          given: '$.*',\n          then: [\n            {\n              field: 'title',\n              function: 'Print1'\n            },\n            {\n              function: 'Print2'\n            }\n          ]\n        }\n      }\n    });\n    \n    const doc = {\n      Example1: { title: 'Example1', description: 'Example1' },\n      Example2: { title: 'Example2', description: 'Example2' }\n    };\n    \n    paths.length = 0; // Clear array\n    await spectral.run(doc);\n    \n    console.log('Test case 1 - field on first function:');\n    console.log('Expected:');\n    console.log('  Print1 [ \\'Example1\\', \\'title\\' ]');\n    console.log('  Print2 [ \\'Example1\\' ]');\n    console.log('  Print1 [ \\'Example2\\', \\'title\\' ]');\n    console.log('  Print2 [ \\'Example2\\' ]');\n    console.log('Actual:');\n    paths.forEach(p => console.log(`  ${p[0]} [ ${p.slice(1).map(x => `'${x}'`).join(', ')} ]`));\n    \n    // Check that Print2 does NOT have 'title' in its path\n    const print2Calls = paths.filter(p => p[0] === 'Print2');\n    print2Calls.forEach(call => {\n      expect(call).not.toContain('title');\n    });\n  });\n  \n  test('field on second function should work correctly', async () => {\n    const paths: string[][] = [];\n    \n    const Print1 = (_targetValue: any, _options: any, context: any) => {\n      paths.push(['Print1', ...context.path]);\n    };\n    \n    const Print2 = (_targetValue: any, _options: any, context: any) => {\n      paths.push(['Print2', ...context.path]);\n    };\n    \n    const spectral = new Spectral();\n    \n    // Test case 2: field on second function\n    spectral.setRuleset({\n      functions: { Print1, Print2 },\n      rules: {\n        'test-rule': {\n          given: '$.*',\n          then: [\n            {\n              function: 'Print1'\n            },\n            {\n              field: 'title',\n              function: 'Print2'\n            }\n          ]\n        }\n      }\n    });\n    \n    const doc = {\n      Example1: { title: 'Example1', description: 'Example1' },\n      Example2: { title: 'Example2', description: 'Example2' }\n    };\n    \n    paths.length = 0; // Clear array\n    await spectral.run(doc);\n    \n    console.log('\\nTest case 2 - field on second function:');\n    console.log('Expected:');\n    console.log('  Print1 [ \\'Example1\\' ]');\n    console.log('  Print2 [ \\'Example1\\', \\'title\\' ]');\n    console.log('  Print1 [ \\'Example2\\' ]');\n    console.log('  Print2 [ \\'Example2\\', \\'title\\' ]');\n    console.log('Actual:');\n    paths.forEach(p => console.log(`  ${p[0]} [ ${p.slice(1).map(x => `'${x}'`).join(', ')} ]`));\n    \n    // Check that Print1 does NOT have 'title' in its path\n    const print1Calls = paths.filter(p => p[0] === 'Print1');\n    print1Calls.forEach(call => {\n      expect(call).not.toContain('title');\n    });\n    \n    // Check that Print2 DOES have 'title' in its path\n    const print2Calls = paths.filter(p => p[0] === 'Print2');\n    print2Calls.forEach(call => {\n      expect(call).toContain('title');\n    });\n  });\n});\nEOF\n",
+   "thought": "Now I understand the issue clearly. The problem is on lines 24-26:\n\n```typescript\nfor (const target of targets) {\n  if (target.path.length > 0) {\n    fnContext.path = [...givenPath, ...target.path];\n  }\n```\n\nWhen a `field` is specified, `target.path` contains the field path, and it gets appended to `givenPath`. However, this modified `fnContext.path` persists across different `then` clauses in the loop (line 19). \n\nThe fix is to reset `fnContext.path` back to `givenPath` at the start of each `then` iteration. Let me create a test first to reproduce the issue:",
+   "response": "Now I understand the issue clearly. The problem is on lines 24-26:\n\n```typescript\nfor (const target of targets) {\n  if (target.path.length > 0) {\n    fnContext.path = [...givenPath, ...target.path];\n  }\n```\n\nWhen a `field` is specified, `target.path` contains the field path, and it gets appended to `givenPath`. However, this modified `fnContext.path` persists across different `then` clauses in the loop (line 19). \n\nThe fix is to reset `fnContext.path` back to `givenPath` at the start of each `then` iteration. Let me create a test first to reproduce the issue:",
+   "delay_time": 51.94,
+   "delay_time_orig": 4.23,
+   "prompt_tokens": 11933,
+   "output_tokens": 1439
+  },
+  {
+   "action": "cd /testbed && npx jest test_field_bug.test.ts 2>&1 | head -100",
+   "thought": "Now let me run this test to confirm the bug:",
+   "response": "Now let me run this test to confirm the bug:",
+   "delay_time": 7.13,
+   "delay_time_orig": 6.0,
+   "prompt_tokens": 13391,
+   "output_tokens": 80
+  },
+  {
+   "action": "cat /testbed/jest.config.mjs",
+   "thought": "Let me check the jest config:",
+   "response": "Let me check the jest config:",
+   "delay_time": 6.68,
+   "delay_time_orig": 4.24,
+   "prompt_tokens": 13639,
+   "output_tokens": 64
+  },
+  {
+   "action": "mv /testbed/test_field_bug.test.ts /testbed/packages/core/src/__tests__/field_bug.test.ts",
+   "thought": "I need to place the test in the correct location:",
+   "response": "I need to place the test in the correct location:",
+   "delay_time": 7.62,
+   "delay_time_orig": 7.16,
+   "prompt_tokens": 15051,
+   "output_tokens": 78
+  },
+  {
+   "action": "cd /testbed && npx jest packages/core/src/__tests__/field_bug.test.ts --no-coverage 2>&1",
+   "thought": "",
+   "response": "",
+   "delay_time": 7.42,
+   "delay_time_orig": 6.8,
+   "prompt_tokens": 15148,
+   "output_tokens": 71
+  },
+  {
+   "action": "cat > /testbed/packages/core/src/__tests__/field_bug.test.ts << 'EOF'\nimport { Spectral } from '../spectral';\n\ndescribe('field attribute bug', () => {\n  test('field should not leak between multiple functions in same rule', async () => {\n    const paths: string[][] = [];\n    \n    const Print1 = (_targetValue: any, _options: any, context: any) => {\n      paths.push(['Print1', ...context.path]);\n    };\n    \n    const Print2 = (_targetValue: any, _options: any, context: any) => {\n      paths.push(['Print2', ...context.path]);\n    };\n    \n    const spectral = new Spectral();\n    \n    // Test case 1: field on first function\n    spectral.setRuleset({\n      functions: { Print1, Print2 },\n      rules: {\n        'test-rule': {\n          given: '$.*',\n          then: [\n            {\n              field: 'title',\n              function: 'Print1'\n            },\n            {\n              function: 'Print2'\n            }\n          ]\n        }\n      }\n    });\n    \n    const doc = {\n      Example1: { title: 'Example1', description: 'Example1' },\n      Example2: { title: 'Example2', description: 'Example2' }\n    };\n    \n    paths.length = 0; // Clear array\n    await spectral.run(doc);\n    \n    console.log('Test case 1 - field on first function:');\n    console.log('Expected:');\n    console.log('  Print1 [ \\'Example1\\', \\'title\\' ]');\n    console.log('  Print2 [ \\'Example1\\' ]');\n    console.log('  Print1 [ \\'Example2\\', \\'title\\' ]');\n    console.log('  Print2 [ \\'Example2\\' ]');\n    console.log('Actual:');\n    paths.forEach(p => console.log(`  ${p[0]} [ ${p.slice(1).map(x => `'${x}'`).join(', ')} ]`));\n    \n    // Check that Print2 does NOT have 'title' in its path\n    const print2Calls = paths.filter(p => p[0] === 'Print2');\n    print2Calls.forEach(call => {\n      expect(call).not.toContain('title');\n    });\n  });\n  \n  test('field on second function should work correctly', async () => {\n    const paths: string[][] = [];\n    \n    const Print1 = (_targetValue: any, _options: any, context: any) => {\n      paths.push(['Print1', ...context.path]);\n    };\n    \n    const Print2 = (_targetValue: any, _options: any, context: any) => {\n      paths.push(['Print2', ...context.path]);\n    };\n    \n    const spectral = new Spectral();\n    \n    // Test case 2: field on second function\n    spectral.setRuleset({\n      functions: { Print1, Print2 },\n      rules: {\n        'test-rule': {\n          given: '$.*',\n          then: [\n            {\n              function: 'Print1'\n            },\n            {\n              field: 'title',\n              function: 'Print2'\n            }\n          ]\n        }\n      }\n    });\n    \n    const doc = {\n      Example1: { title: 'Example1', description: 'Example1' },\n      Example2: { title: 'Example2', description: 'Example2' }\n    };\n    \n    paths.length = 0; // Clear array\n    await spectral.run(doc);\n    \n    console.log('\\nTest case 2 - field on second function:');\n    console.log('Expected:');\n    console.log('  Print1 [ \\'Example1\\' ]');\n    console.log('  Print2 [ \\'Example1\\', \\'title\\' ]');\n    console.log('  Print1 [ \\'Example2\\' ]');\n    console.log('  Print2 [ \\'Example2\\', \\'title\\' ]');\n    console.log('Actual:');\n    paths.forEach(p => console.log(`  ${p[0]} [ ${p.slice(1).map(x => `'${x}'`).join(', ')} ]`));\n    \n    // Check that Print1 does NOT have 'title' in its path\n    const print1Calls = paths.filter(p => p[0] === 'Print1');\n    print1Calls.forEach(call => {\n      expect(call).not.toContain('title');\n    });\n    \n    // Check that Print2 DOES have 'title' in its path\n    const print2Calls = paths.filter(p => p[0] === 'Print2');\n    print2Calls.forEach(call => {\n      expect(call).toContain('title');\n    });\n  });\n});\nEOF\n",
+   "thought": "I need to fix the import path:",
+   "response": "I need to fix the import path:",
+   "delay_time": 48.65,
+   "delay_time_orig": 5.67,
+   "prompt_tokens": 15561,
+   "output_tokens": 1304
+  },
+  {
+   "action": "cd /testbed && npx jest packages/core/src/__tests__/field_bug.test.ts --no-coverage 2>&1",
+   "thought": "",
+   "response": "",
+   "delay_time": 8.06,
+   "delay_time_orig": 8.92,
+   "prompt_tokens": 16884,
+   "output_tokens": 73
+  },
+  {
+   "action": "grep -r \"functions:\" /testbed/packages/core/src/__tests__/*.test.ts | head -20",
+   "thought": "The test is failing because the functions need to be registered properly. Let me look at how other tests register custom functions:",
+   "response": "The test is failing because the functions need to be registered properly. Let me look at how other tests register custom functions:",
+   "delay_time": 8.99,
+   "delay_time_orig": 7.82,
+   "prompt_tokens": 17460,
+   "output_tokens": 95
+  },
+  {
+   "action": "grep -A 10 -B 5 \"setRuleset\" /testbed/packages/core/src/__tests__/spectral.test.ts | head -40",
+   "thought": "Let me check how functions are defined in existing tests:",
+   "response": "Let me check how functions are defined in existing tests:",
+   "delay_time": 8.91,
+   "delay_time_orig": 6.06,
+   "prompt_tokens": 17625,
+   "output_tokens": 91
+  },
+  {
+   "action": "grep -r \"function:\" /testbed/packages/core/src/__tests__/*.test.ts | grep -v \"//\" | head -10",
+   "thought": "I see - they use built-in functions like `truthy`. Let me check how to properly define custom functions:",
+   "response": "I see - they use built-in functions like `truthy`. Let me check how to properly define custom functions:",
+   "delay_time": 9.51,
+   "delay_time_orig": 4.98,
+   "prompt_tokens": 18018,
+   "output_tokens": 105
+  },
+  {
+   "action": "grep -A 20 \"jest.fn()\" /testbed/packages/core/src/__tests__/linter.test.ts | head -30",
+   "thought": "Let me look at the linter test to see how they define custom functions:",
+   "response": "Let me look at the linter test to see how they define custom functions:",
+   "delay_time": 9.3,
+   "delay_time_orig": 7.34,
+   "prompt_tokens": 18399,
+   "output_tokens": 95
+  },
+  {
+   "action": "cat > /testbed/packages/core/src/__tests__/field_bug.test.ts << 'EOF'\nimport { Spectral } from '../spectral';\n\ndescribe('field attribute bug', () => {\n  test('field should not leak between multiple functions in same rule', async () => {\n    const paths: string[][] = [];\n    \n    const Print1 = (_targetValue: any, _options: any, context: any) => {\n      paths.push(['Print1', ...context.path]);\n    };\n    \n    const Print2 = (_targetValue: any, _options: any, context: any) => {\n      paths.push(['Print2', ...context.path]);\n    };\n    \n    const spectral = new Spectral();\n    \n    // Test case 1: field on first function\n    spectral.setRuleset({\n      rules: {\n        'test-rule': {\n          given: '$.*',\n          then: [\n            {\n              field: 'title',\n              function: Print1\n            },\n            {\n              function: Print2\n            }\n          ]\n        }\n      }\n    });\n    \n    const doc = {\n      Example1: { title: 'Example1', description: 'Example1' },\n      Example2: { title: 'Example2', description: 'Example2' }\n    };\n    \n    paths.length = 0; // Clear array\n    await spectral.run(doc);\n    \n    console.log('Test case 1 - field on first function:');\n    console.log('Expected:');\n    console.log('  Print1 [ \\'Example1\\', \\'title\\' ]');\n    console.log('  Print2 [ \\'Example1\\' ]');\n    console.log('  Print1 [ \\'Example2\\', \\'title\\' ]');\n    console.log('  Print2 [ \\'Example2\\' ]');\n    console.log('Actual:');\n    paths.forEach(p => console.log(`  ${p[0]} [ ${p.slice(1).map(x => `'${x}'`).join(', ')} ]`));\n    \n    // Check that Print2 does NOT have 'title' in its path\n    const print2Calls = paths.filter(p => p[0] === 'Print2');\n    print2Calls.forEach(call => {\n      expect(call).not.toContain('title');\n    });\n  });\n  \n  test('field on second function should work correctly', async () => {\n    const paths: string[][] = [];\n    \n    const Print1 = (_targetValue: any, _options: any, context: any) => {\n      paths.push(['Print1', ...context.path]);\n    };\n    \n    const Print2 = (_targetValue: any, _options: any, context: any) => {\n      paths.push(['Print2', ...context.path]);\n    };\n    \n    const spectral = new Spectral();\n    \n    // Test case 2: field on second function\n    spectral.setRuleset({\n      rules: {\n        'test-rule': {\n          given: '$.*',\n          then: [\n            {\n              function: Print1\n            },\n            {\n              field: 'title',\n              function: Print2\n            }\n          ]\n        }\n      }\n    });\n    \n    const doc = {\n      Example1: { title: 'Example1', description: 'Example1' },\n      Example2: { title: 'Example2', description: 'Example2' }\n    };\n    \n    paths.length = 0; // Clear array\n    await spectral.run(doc);\n    \n    console.log('\\nTest case 2 - field on second function:');\n    console.log('Expected:');\n    console.log('  Print1 [ \\'Example1\\' ]');\n    console.log('  Print2 [ \\'Example1\\', \\'title\\' ]');\n    console.log('  Print1 [ \\'Example2\\' ]');\n    console.log('  Print2 [ \\'Example2\\', \\'title\\' ]');\n    console.log('Actual:');\n    paths.forEach(p => console.log(`  ${p[0]} [ ${p.slice(1).map(x => `'${x}'`).join(', ')} ]`));\n    \n    // Check that Print1 does NOT have 'title' in its path\n    const print1Calls = paths.filter(p => p[0] === 'Print1');\n    print1Calls.forEach(call => {\n      expect(call).not.toContain('title');\n    });\n    \n    // Check that Print2 DOES have 'title' in its path\n    const print2Calls = paths.filter(p => p[0] === 'Print2');\n    print2Calls.forEach(call => {\n      expect(call).toContain('title');\n    });\n  });\n});\nEOF\n",
+   "thought": "I see - they directly use the function reference, not a string. Let me update my test:",
+   "response": "I see - they directly use the function reference, not a string. Let me update my test:",
+   "delay_time": 49.06,
+   "delay_time_orig": 9.48,
+   "prompt_tokens": 18766,
+   "output_tokens": 1284
+  },
+  {
+   "action": "cd /testbed && npx jest packages/core/src/__tests__/field_bug.test.ts --no-coverage 2>&1",
+   "thought": "",
+   "response": "",
+   "delay_time": 9.16,
+   "delay_time_orig": 9.0,
+   "prompt_tokens": 20069,
+   "output_tokens": 74
+  },
+  {
+   "action": "cat > /testbed/packages/core/src/runner/lintNode.ts << 'EOF'\nimport { decodeSegmentFragment, getClosestJsonPath, printPath, PrintStyle } from '@stoplight/spectral-runtime';\nimport { get, isError } from 'lodash';\nimport { ErrorWithCause } from 'pony-cause';\n\nimport { Document } from '../document';\nimport type { IFunctionResult, IGivenNode, RulesetFunctionContext } from '../types';\nimport type { IRunnerInternalContext } from './types';\nimport { getLintTargets, MessageVars, message } from './utils';\nimport type { Rule } from '../ruleset/rule';\n\nexport const lintNode = (context: IRunnerInternalContext, node: IGivenNode, rule: Rule): void => {\n  const givenPath = node.path.length > 0 && node.path[0] === '$' ? node.path.slice(1) : node.path.slice();\n\n  const fnContext: RulesetFunctionContext & { rule: Rule } = {\n    document: context.documentInventory.document,\n    documentInventory: context.documentInventory,\n    rule,\n    path: givenPath,\n  };\n\n  for (const then of rule.then) {\n    // Reset the path to the given path for each function to prevent field leakage\n    fnContext.path = givenPath;\n    \n    const targets = getLintTargets(node.value, then.field);\n\n    for (const target of targets) {\n      if (target.path.length > 0) {\n        fnContext.path = [...givenPath, ...target.path];\n      }\n\n      let targetResults;\n      try {\n        targetResults = then.function(target.value, then.functionOptions ?? null, fnContext);\n      } catch (e) {\n        throw new ErrorWithCause(\n          `Function \"${then.function.name}\" threw an exception${isError(e) ? `: ${e.message}` : ''}`,\n          {\n            cause: e,\n          },\n        );\n      }\n\n      if (targetResults === void 0) continue;\n\n      if ('then' in targetResults) {\n        const _fnContext = { ...fnContext };\n        context.promises.push(\n          targetResults.then(results =>\n            results === void 0 ? void 0 : processTargetResults(context, _fnContext, results),\n          ),\n        );\n      } else {\n        processTargetResults(context, fnContext, targetResults);\n      }\n    }\n  }\n};\n\nfunction processTargetResults(\n  context: IRunnerInternalContext,\n  fnContext: RulesetFunctionContext & { rule: Rule },\n  results: IFunctionResult[],\n): void {\n  const { rule, path: targetPath } = fnContext;\n  for (const result of results) {\n    const escapedJsonPath = (result.path ?? targetPath).map(decodeSegmentFragment);\n    const associatedItem = context.documentInventory.findAssociatedItemForPath(escapedJsonPath, rule.resolved);\n    const path = associatedItem?.path ?? getClosestJsonPath(context.documentInventory.resolved, escapedJsonPath);\n    const source = associatedItem?.document.source;\n\n    const document = associatedItem?.document ?? context.documentInventory.document;\n    const range = document.getRangeForJsonPath(path, true) ?? Document.DEFAULT_RANGE;\n    const value: unknown = path.length === 0 ? document.data : get(document.data, path);\n\n    const vars: MessageVars = {\n      property:\n        associatedItem?.missingPropertyPath !== void 0 && associatedItem.missingPropertyPath.length > path.length\n          ? printPath(associatedItem.missingPropertyPath.slice(path.length - 1), PrintStyle.Dot)\n          : path.length > 0\n          ? path[path.length - 1]\n          : '',\n      error: result.message,\n      path: printPath(path, PrintStyle.EscapedPointer),\n      description: rule.description,\n      value,\n    };\n\n    const resultMessage = message(result.message, vars);\n    vars.error = resultMessage;\n\n    const severity = source !== null && source !== void 0 ? rule.getSeverityForSource(source, path) : rule.severity;\n\n    if (severity === -1) continue;\n\n    context.results.push({\n      code: rule.name,\n      message: (rule.message === null ? rule.description ?? resultMessage : message(rule.message, vars)).trim(),\n      path,\n      severity,\n      ...(source !== null ? { source } : null),\n      range,\n    });\n  }\n}\nEOF\n",
+   "thought": "Perfect! The test confirms the bug. As we can see:\n\n**Test case 1 (field on first function) - FAILS:**\n- Expected: Print2 should get path `['Example1']` and `['Example2']`\n- Actual: Print2 gets path `['Example1', 'title']` and `['Example2', 'title']` - the field from Print1 leaked!\n\n**Test case 2 (field on second function) - PASSES:**\n- This works correctly because there's no previous function to leak from.\n\nNow let's fix the issue in `/testbed/packages/core/src/runner/lintNode.ts`. The fix is to reset `fnContext.path` back to `givenPath` at the start of each `then` iteration:",
+   "response": "Perfect! The test confirms the bug. As we can see:\n\n**Test case 1 (field on first function) - FAILS:**\n- Expected: Print2 should get path `['Example1']` and `['Example2']`\n- Actual: Print2 gets path `['Example1', 'title']` and `['Example2', 'title']` - the field from Print1 leaked!\n\n**Test case 2 (field on second function) - PASSES:**\n- This works correctly because there's no previous function to leak from.\n\nNow let's fix the issue in `/testbed/packages/core/src/runner/lintNode.ts`. The fix is to reset `fnContext.path` back to `givenPath` at the start of each `then` iteration:",
+   "delay_time": 51.3,
+   "delay_time_orig": 9.97,
+   "prompt_tokens": 21613,
+   "output_tokens": 1323
+  },
+  {
+   "action": "cd /testbed && npx jest packages/core/src/__tests__/field_bug.test.ts --no-coverage 2>&1",
+   "thought": "Now let's run the test again to see if our fix works:",
+   "response": "Now let's run the test again to see if our fix works:",
+   "delay_time": 10.55,
+   "delay_time_orig": 8.64,
+   "prompt_tokens": 22955,
+   "output_tokens": 87
+  },
+  {
+   "action": "cd /testbed && npx jest packages/core/src --no-coverage 2>&1 | tail -50",
+   "thought": "Excellent! Both tests pass now. The fix works correctly. Let's verify that we haven't broken any existing tests:",
+   "response": "Excellent! Both tests pass now. The fix works correctly. Let's verify that we haven't broken any existing tests:",
+   "delay_time": 11.29,
+   "delay_time_orig": 3.73,
+   "prompt_tokens": 24260,
+   "output_tokens": 96
+  },
+  {
+   "action": "cd /testbed && npm test 2>&1 | tail -100",
+   "thought": "Perfect! All tests pass. Now let's also run a broader test to ensure we haven't broken anything else in the entire codebase:",
+   "response": "Perfect! All tests pass. Now let's also run a broader test to ensure we haven't broken anything else in the entire codebase:",
+   "delay_time": 11.19,
+   "delay_time_orig": 7.55,
+   "prompt_tokens": 24880,
+   "output_tokens": 87
+  },
+  {
+   "action": "cd /testbed && npx jest --no-coverage 2>&1 | tail -50",
+   "thought": "The Karma tests are failing due to Chrome sandbox issues, but let's run just the Jest tests:",
+   "response": "The Karma tests are failing due to Chrome sandbox issues, but let's run just the Jest tests:",
+   "delay_time": 11.65,
+   "delay_time_orig": 7.31,
+   "prompt_tokens": 26252,
+   "output_tokens": 87
+  },
+  {
+   "action": "cat >> /testbed/packages/core/src/__tests__/field_bug.test.ts << 'EOF'\n\n  test('multiple fields should not interfere with each other', async () => {\n    const paths: string[][] = [];\n    \n    const Func1 = (_targetValue: any, _options: any, context: any) => {\n      paths.push(['Func1', ...context.path]);\n    };\n    \n    const Func2 = (_targetValue: any, _options: any, context: any) => {\n      paths.push(['Func2', ...context.path]);\n    };\n    \n    const Func3 = (_targetValue: any, _options: any, context: any) => {\n      paths.push(['Func3', ...context.path]);\n    };\n    \n    const spectral = new Spectral();\n    \n    spectral.setRuleset({\n      rules: {\n        'test-rule': {\n          given: '$.*',\n          then: [\n            {\n              field: 'title',\n              function: Func1\n            },\n            {\n              field: 'description',\n              function: Func2\n            },\n            {\n              function: Func3\n            }\n          ]\n        }\n      }\n    });\n    \n    const doc = {\n      Example1: { title: 'Example1', description: 'Desc1' }\n    };\n    \n    paths.length = 0;\n    await spectral.run(doc);\n    \n    console.log('\\nTest case 3 - multiple fields:');\n    console.log('Expected:');\n    console.log('  Func1 [ \\'Example1\\', \\'title\\' ]');\n    console.log('  Func2 [ \\'Example1\\', \\'description\\' ]');\n    console.log('  Func3 [ \\'Example1\\' ]');\n    console.log('Actual:');\n    paths.forEach(p => console.log(`  ${p[0]} [ ${p.slice(1).map(x => `'${x}'`).join(', ')} ]`));\n    \n    // Verify each function got the correct path\n    expect(paths).toEqual([\n      ['Func1', 'Example1', 'title'],\n      ['Func2', 'Example1', 'description'],\n      ['Func3', 'Example1']\n    ]);\n  });\n\n  test('no field should work correctly after field is used', async () => {\n    const paths: string[][] = [];\n    \n    const Func1 = (_targetValue: any, _options: any, context: any) => {\n      paths.push(['Func1', ...context.path]);\n    };\n    \n    const Func2 = (_targetValue: any, _options: any, context: any) => {\n      paths.push(['Func2', ...context.path]);\n    };\n    \n    const spectral = new Spectral();\n    \n    spectral.setRuleset({\n      rules: {\n        'test-rule': {\n          given: '$.Example1',\n          then: [\n            {\n              field: 'nested',\n              function: Func1\n            },\n            {\n              function: Func2\n            }\n          ]\n        }\n      }\n    });\n    \n    const doc = {\n      Example1: { \n        nested: { value: 'test' },\n        other: 'data'\n      }\n    };\n    \n    paths.length = 0;\n    await spectral.run(doc);\n    \n    console.log('\\nTest case 4 - nested field then no field:');\n    console.log('Expected:');\n    console.log('  Func1 [ \\'Example1\\', \\'nested\\' ]');\n    console.log('  Func2 [ \\'Example1\\' ]');\n    console.log('Actual:');\n    paths.forEach(p => console.log(`  ${p[0]} [ ${p.slice(1).map(x => `'${x}'`).join(', ')} ]`));\n    \n    expect(paths).toEqual([\n      ['Func1', 'Example1', 'nested'],\n      ['Func2', 'Example1']\n    ]);\n  });\nEOF\n",
+   "thought": "Excellent! All Jest tests pass. Now let's create a more comprehensive test to verify edge cases:",
+   "response": "Excellent! All Jest tests pass. Now let's create a more comprehensive test to verify edge cases:",
+   "delay_time": 46.31,
+   "delay_time_orig": 5.88,
+   "prompt_tokens": 27820,
+   "output_tokens": 1111
+  },
+  {
+   "action": "cd /testbed && npx jest packages/core/src/__tests__/field_bug.test.ts --no-coverage 2>&1 | tail -80",
+   "thought": "",
+   "response": "",
+   "delay_time": 12.15,
+   "delay_time_orig": 6.47,
+   "prompt_tokens": 28950,
+   "output_tokens": 75
+  },
+  {
+   "action": "cd /testbed && git diff packages/core/src/runner/lintNode.ts",
+   "thought": "Perfect! All tests pass. Now let's verify the fix one more time by looking at what we changed:",
+   "response": "Perfect! All tests pass. Now let's verify the fix one more time by looking at what we changed:",
+   "delay_time": 12.74,
+   "delay_time_orig": 8.26,
+   "prompt_tokens": 29814,
+   "output_tokens": 84
+  },
+  {
+   "action": "cat > /testbed/verify_fix.js << 'EOF'\nconst { Spectral } = require('./packages/core/dist/index.js');\n\n// Define custom functions that log the path they receive\nfunction Print1(targetValue, options, context) {\n    console.log(\"Print1\", JSON.stringify(context.path));\n}\n\nfunction Print2(targetValue, options, context) {\n    console.log(\"Print2\", JSON.stringify(context.path));\n}\n\nasync function test() {\n    const spectral = new Spectral();\n    \n    // Test case from PR description: field on first function\n    spectral.setRuleset({\n        rules: {\n            'bug-fields': {\n                given: '$.*',\n                then: [\n                    {\n                        field: 'title',\n                        function: Print1\n                    },\n                    {\n                        function: Print2\n                    }\n                ]\n            }\n        }\n    });\n    \n    const doc = {\n        Example1: {\n            title: \"Example1\",\n            description: \"Example1\",\n            type: \"string\",\n            enum: [\"enum11\", \"enum12\"],\n            example: \"enum12\"\n        },\n        Example2: {\n            title: \"Example2\",\n            description: \"Example2\",\n            type: \"string\",\n            enum: [\"enum21\", \"enum22\"],\n            example: \"enum22\"\n        }\n    };\n    \n    console.log('Testing with field on FIRST function (the bug case):');\n    console.log('Expected behavior (from VS Code extension):');\n    console.log('  Print1 [ \\'Example1\\', \\'title\\' ]');\n    console.log('  Print2 [ \\'Example1\\' ]');\n    console.log('  Print1 [ \\'Example2\\', \\'title\\' ]');\n    console.log('  Print2 [ \\'Example2\\' ]');\n    console.log('\\nActual output:');\n    \n    await spectral.run(doc);\n}\n\ntest().catch(console.error);\nEOF\n",
+   "thought": "Perfect! The fix is minimal and clean. Let's create a simple script to demonstrate the fix working as described in the PR:",
+   "response": "Perfect! The fix is minimal and clean. Let's create a simple script to demonstrate the fix working as described in the PR:",
+   "delay_time": 31.16,
+   "delay_time_orig": 9.49,
+   "prompt_tokens": 30087,
+   "output_tokens": 634
+  },
+  {
+   "action": "cd /testbed && node verify_fix.js",
+   "thought": "",
+   "response": "",
+   "delay_time": 12.11,
+   "delay_time_orig": 3.7,
+   "prompt_tokens": 30740,
+   "output_tokens": 56
+  },
+  {
+   "action": "cd /testbed && npm run build 2>&1 | tail -50",
+   "thought": "Hmm, it looks like the dist folder hasn't been rebuilt. Let me rebuild it:",
+   "response": "Hmm, it looks like the dist folder hasn't been rebuilt. Let me rebuild it:",
+   "delay_time": 13.06,
+   "delay_time_orig": 6.11,
+   "prompt_tokens": 30968,
+   "output_tokens": 82
+  },
+  {
+   "action": "cd /testbed && node verify_fix.js",
+   "thought": "",
+   "response": "",
+   "delay_time": 12.29,
+   "delay_time_orig": 7.07,
+   "prompt_tokens": 31159,
+   "output_tokens": 57
+  },
+  {
+   "action": "cat > /testbed/verify_fix2.js << 'EOF'\nconst { Spectral } = require('./packages/core/dist/index.js');\n\n// Define custom functions that log the path they receive\nfunction Print1(targetValue, options, context) {\n    console.log(\"Print1\", JSON.stringify(context.path));\n}\n\nfunction Print2(targetValue, options, context) {\n    console.log(\"Print2\", JSON.stringify(context.path));\n}\n\nasync function test() {\n    const spectral = new Spectral();\n    \n    // Test case from PR description: field on second function (should already work)\n    spectral.setRuleset({\n        rules: {\n            'bug-fields': {\n                given: '$.*',\n                then: [\n                    {\n                        function: Print1\n                    },\n                    {\n                        field: 'title',\n                        function: Print2\n                    }\n                ]\n            }\n        }\n    });\n    \n    const doc = {\n        Example1: {\n            title: \"Example1\",\n            description: \"Example1\",\n            type: \"string\",\n            enum: [\"enum11\", \"enum12\"],\n            example: \"enum12\"\n        },\n        Example2: {\n            title: \"Example2\",\n            description: \"Example2\",\n            type: \"string\",\n            enum: [\"enum21\", \"enum22\"],\n            example: \"enum22\"\n        }\n    };\n    \n    console.log('Testing with field on SECOND function:');\n    console.log('Expected behavior:');\n    console.log('  Print1 [ \\'Example1\\' ]');\n    console.log('  Print2 [ \\'Example1\\', \\'title\\' ]');\n    console.log('  Print1 [ \\'Example2\\' ]');\n    console.log('  Print2 [ \\'Example2\\', \\'title\\' ]');\n    console.log('\\nActual output:');\n    \n    await spectral.run(doc);\n}\n\ntest().catch(console.error);\nEOF\n",
+   "thought": "Perfect! The fix is working correctly. Now Print2 receives `[\"Example1\"]` and `[\"Example2\"]` instead of the incorrect `[\"Example1\", \"title\"]` and `[\"Example2\", \"title\"]`.\n\nLet's also test the second scenario from the PR description:",
+   "response": "Perfect! The fix is working correctly. Now Print2 receives `[\"Example1\"]` and `[\"Example2\"]` instead of the incorrect `[\"Example1\", \"title\"]` and `[\"Example2\", \"title\"]`.\n\nLet's also test the second scenario from the PR description:",
+   "delay_time": 32.56,
+   "delay_time_orig": 3.23,
+   "prompt_tokens": 31384,
+   "output_tokens": 663
+  },
+  {
+   "action": "cd /testbed && node verify_fix2.js",
+   "thought": "",
+   "response": "",
+   "delay_time": 12.62,
+   "delay_time_orig": 5.03,
+   "prompt_tokens": 32066,
+   "output_tokens": 58
+  },
+  {
+   "action": "cd /testbed && npx jest packages/core --no-coverage 2>&1 | grep -E \"(Test Suites|Tests:)\" | tail -5",
+   "thought": "Excellent! Both scenarios work correctly now. Let's run all the tests one more time to ensure everything is working:",
+   "response": "Excellent! Both scenarios work correctly now. Let's run all the tests one more time to ensure everything is working:",
+   "delay_time": 14.26,
+   "delay_time_orig": 5.94,
+   "prompt_tokens": 32283,
+   "output_tokens": 105
+  },
+  {
+   "action": "cd /testbed && git diff packages/core/src/runner/lintNode.ts > patch.txt",
+   "thought": "Perfect! All tests pass. Now let's create the final patch and submit:",
+   "response": "Perfect! All tests pass. Now let's create the final patch and submit:",
+   "delay_time": 13.61,
+   "delay_time_orig": 4.56,
+   "prompt_tokens": 32430,
+   "output_tokens": 84
+  },
+  {
+   "action": "cat patch.txt",
+   "thought": "",
+   "response": "",
+   "delay_time": 12.54,
+   "delay_time_orig": 6.18,
+   "prompt_tokens": 32533,
+   "output_tokens": 51
+  },
+  {
+   "action": "submit",
+   "thought": "Perfect! The patch looks good. Let me verify it contains only the necessary changes and submit:",
+   "response": "Perfect! The patch looks good. Let me verify it contains only the necessary changes and submit:",
+   "delay_time": 13.56,
+   "delay_time_orig": 5.67,
+   "prompt_tokens": 32773,
+   "output_tokens": 79
+  }
+ ],
+ "history": [],
+ "info": {
+  "instance_id": "stoplightio__spectral-2389",
+  "source": "nvidia/Open-SWE-Traces minisweagent/swe-rebench-v2",
+  "trajectory_id": "d761ed8c-0f4c-4d87-88a3-f6cf423b06f8",
+  "resolved": -1
+ },
+ "replay_config": {},
+ "delay_model": {
+  "formula": "prompt_tokens/prefill + output_tokens/decode",
+  "prefill_tps": 3000.0,
+  "decode_tps": 30.0,
+  "tokenizer": "cl100k_base",
+  "token_source": "nvidia/Open-SWE-Traces minisweagent/swe-rebench-v2",
+  "retimed_at": "2026-09-22 15:39:02"
+ }
+}

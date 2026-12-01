@@ -1,0 +1,1071 @@
+{
+ "environment": "main",
+ "trajectory": [
+  {
+   "action": "ln -sfn /Valinor /testbed && ls /testbed | head -3; go clean -cache 2>/dev/null; rm -rf /testbed/target /testbed/dist /testbed/build /testbed/out /testbed/.gradle /testbed/node_modules/.cache 2>/dev/null; find /testbed -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null; find /testbed -name '*.tsbuildinfo' -delete 2>/dev/null; find /testbed -name '*.o' -delete 2>/dev/null; true; rm -rf /tmp/jest_* /testbed/node_modules/.vite /testbed/.parcel-cache /testbed/.eslintcache 2>/dev/null; true",
+   "thought": "软链对齐原版 trace 的 /testbed 路径",
+   "response": "",
+   "delay_time": 0.0
+  },
+  {
+   "action": "find /testbed -type f -name \"*.php\" | grep -E \"(Mapper|Union)\" | head -20",
+   "thought": "I'll start by exploring the repository structure to understand the codebase and locate the relevant files for fixing the issue described in the PR.",
+   "response": "I'll start by exploring the repository structure to understand the codebase and locate the relevant files for fixing the issue described in the PR.",
+   "delay_time": 4.39,
+   "delay_time_orig": 8.15,
+   "prompt_tokens": 2274,
+   "output_tokens": 109
+  },
+  {
+   "action": "ls -la /testbed/src/Mapper/",
+   "thought": "",
+   "response": "",
+   "delay_time": 2.76,
+   "delay_time_orig": 6.49,
+   "prompt_tokens": 2681,
+   "output_tokens": 56
+  },
+  {
+   "action": "cat /testbed/src/Mapper/TypeTreeMapper.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 3.0,
+   "delay_time_orig": 5.71,
+   "prompt_tokens": 3086,
+   "output_tokens": 59
+  },
+  {
+   "action": "find /testbed/src -type f -name \"*.php\" | grep -i union | head -20",
+   "thought": "",
+   "response": "",
+   "delay_time": 3.58,
+   "delay_time_orig": 6.93,
+   "prompt_tokens": 3553,
+   "output_tokens": 72
+  },
+  {
+   "action": "cat /testbed/src/Mapper/Tree/Builder/UnionNodeBuilder.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 3.41,
+   "delay_time_orig": 4.83,
+   "prompt_tokens": 3738,
+   "output_tokens": 65
+  },
+  {
+   "action": "find /testbed/tests -type f -name \"*.php\" | xargs grep -l \"allowSuperfluousKeys\" | head -5",
+   "thought": "Now let me look at the test files to understand the expected behavior better:",
+   "response": "Now let me look at the test files to understand the expected behavior better:",
+   "delay_time": 4.8,
+   "delay_time_orig": 4.82,
+   "prompt_tokens": 4795,
+   "output_tokens": 96
+  },
+  {
+   "action": "cat /testbed/tests/Integration/Mapping/Other/SuperfluousKeysMappingTest.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 3.75,
+   "delay_time_orig": 6.12,
+   "prompt_tokens": 4940,
+   "output_tokens": 63
+  },
+  {
+   "action": "find /testbed/tests -type f -name \"*.php\" | xargs grep -l \"union.*array\" | head -10",
+   "thought": "Now let me search for tests related to union types and array shapes:",
+   "response": "Now let me search for tests related to union types and array shapes:",
+   "delay_time": 5.3,
+   "delay_time_orig": 9.97,
+   "prompt_tokens": 6586,
+   "output_tokens": 93
+  },
+  {
+   "action": "cat /testbed/tests/Integration/Mapping/Object/UnionOfObjectsMappingTest.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 4.47,
+   "delay_time_orig": 5.0,
+   "prompt_tokens": 6715,
+   "output_tokens": 67
+  },
+  {
+   "action": "cat > /testbed/reproduce_issue.php << 'EOF'\n<?php\n\nuse CuyZ\\Valinor\\Mapper\\Source\\Source;\nuse CuyZ\\Valinor\\MapperBuilder;\n\nrequire('vendor/autoload.php');\n\necho \"Test 1: Union with allowSuperfluousKeys - no additional keys (should work)\\n\";\ntry {\n    $payload = (new MapperBuilder())\n        ->allowSuperfluousKeys()\n        ->mapper()\n        ->map(\n            <<<'EOT'\n                array {\n                    status: 200,\n                    foo: array {\n                        bar: string,\n                    },\n                } | array {\n                    status: 400,\n                    error: string,\n                }\n                EOT,\n            Source::json(<<<'EOT'\n                    {\n                        \"status\": 200,\n                        \"foo\": {\n                            \"bar\": \"xxx\"\n                        }\n                    }\n                    EOT)\n        );\n\n    var_dump($payload);\n    echo \"SUCCESS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\\n\";\n}\n\necho \"Test 2: Union with allowSuperfluousKeys - with additional key in nested array (currently fails)\\n\";\ntry {\n    $payload = (new MapperBuilder())\n        ->allowSuperfluousKeys()\n        ->mapper()\n        ->map(\n            <<<'EOT'\n                array {\n                    status: 200,\n                    foo: array {\n                        bar: string,\n                    },\n                } | array {\n                    status: 400,\n                    error: string,\n                }\n                EOT,\n            Source::json(<<<'EOT'\n                    {\n                        \"status\": 200,\n                        \"foo\": {\n                            \"bar\": \"xxx\",\n                            \"yyy\": \"zzz\"\n                        }\n                    }\n                    EOT)\n        );\n\n    var_dump($payload);\n    echo \"SUCCESS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\\n\";\n}\n\necho \"Test 3: Non-union with allowSuperfluousKeys - with additional key (should work)\\n\";\ntry {\n    $payload = (new MapperBuilder())\n        ->allowSuperfluousKeys()\n        ->mapper()\n        ->map(\n            <<<'EOT'\n                array {\n                    status: 200,\n                    foo: array {\n                        bar: string,\n                    },\n                }\n                EOT,\n            Source::json(<<<'EOT'\n                    {\n                        \"status\": 200,\n                        \"foo\": {\n                            \"bar\": \"xxx\",\n                            \"yyy\": \"zzz\"\n                        }\n                    }\n                    EOT)\n        );\n\n    var_dump($payload);\n    echo \"SUCCESS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\\n\";\n}\n\n// Second issue from PR description\nreadonly final class Foo\n{\n    public function __construct(\n        /** @var string|list<Bar> */\n        public string|array $items,\n    ) {\n    }\n}\n\nreadonly final class Bar\n{\n    public function __construct(\n        public int $id,\n        public string $value,\n    ) {\n    }\n}\n\necho \"Test 4: Union of scalar and array of classes - string value (should work)\\n\";\ntry {\n    $result = (new MapperBuilder())->mapper()->map(Foo::class, Source::array([\n        'items' => 'some value',\n    ]));\n    var_dump($result);\n    echo \"SUCCESS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\\n\";\n}\n\necho \"Test 5: Union of scalar and array of classes - array value (currently fails)\\n\";\ntry {\n    $result = (new MapperBuilder())->mapper()->map(Foo::class, Source::array([\n        'items' => [\n            [\n                'id' => 1,\n                'value' => 'baz',\n            ],\n        ],\n    ]));\n    var_dump($result);\n    echo \"SUCCESS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\\n\";\n}\nEOF\n",
+   "thought": "Now let me create a reproduction script based on the PR description:",
+   "response": "Now let me create a reproduction script based on the PR description:",
+   "delay_time": 47.54,
+   "delay_time_orig": 9.42,
+   "prompt_tokens": 8211,
+   "output_tokens": 1344
+  },
+  {
+   "action": "cd /testbed && php reproduce_issue.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 5.02,
+   "delay_time_orig": 6.44,
+   "prompt_tokens": 9574,
+   "output_tokens": 55
+  },
+  {
+   "action": "find /testbed/src -type f -name \"*.php\" | xargs grep -l \"allowSuperfluousKeys\" | head -10",
+   "thought": "Perfect! I've confirmed both issues. Now let me explore the code structure to understand how union types are handled and where the superfluous keys setting is applied:",
+   "response": "Perfect! I've confirmed both issues. Now let me explore the code structure to understand how union types are handled and where the superfluous keys setting is applied:",
+   "delay_time": 7.15,
+   "delay_time_orig": 3.86,
+   "prompt_tokens": 10053,
+   "output_tokens": 114
+  },
+  {
+   "action": "cat /testbed/src/Mapper/Tree/Builder/ShapedArrayNodeBuilder.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 5.59,
+   "delay_time_orig": 8.97,
+   "prompt_tokens": 10267,
+   "output_tokens": 65
+  },
+  {
+   "action": "cat /testbed/src/Mapper/Tree/Exception/CannotResolveTypeFromUnion.php",
+   "thought": "Now let me look at how the union node builder works and understand the issue:",
+   "response": "Now let me look at how the union node builder works and understand the issue:",
+   "delay_time": 6.37,
+   "delay_time_orig": 6.16,
+   "prompt_tokens": 11124,
+   "output_tokens": 80
+  },
+  {
+   "action": "cat /testbed/src/Mapper/Tree/Builder/RootNodeBuilder.php",
+   "thought": "Let me look at the RootNodeBuilder to understand how nodes are built:",
+   "response": "Let me look at the RootNodeBuilder to understand how nodes are built:",
+   "delay_time": 6.51,
+   "delay_time_orig": 9.29,
+   "prompt_tokens": 11721,
+   "output_tokens": 78
+  },
+  {
+   "action": "find /testbed/src -type f -name \"*.php\" -path \"*/Type/Types/*\" | grep -E \"(Array|Shape)\" | head -10",
+   "thought": "Now let me understand the problem better. The issue is that when we have a union type, the `UnionNodeBuilder` tries to narrow down the type by calling the `narrow` method. However, this method doesn't actually build nodes for array shapes to check if they match - it only handles scalar types and class types. Let me trace through the logic:",
+   "response": "Now let me understand the problem better. The issue is that when we have a union type, the `UnionNodeBuilder` tries to narrow down the type by calling the `narrow` method. However, this method doesn't actually build nodes for array shapes to check if they match - it only handles scalar types and class types. Let me trace through the logic:",
+   "delay_time": 9.51,
+   "delay_time_orig": 6.12,
+   "prompt_tokens": 11937,
+   "output_tokens": 166
+  },
+  {
+   "action": "cat /testbed/src/Type/Types/ShapedArrayType.php | head -100",
+   "thought": "",
+   "response": "",
+   "delay_time": 6.19,
+   "delay_time_orig": 3.61,
+   "prompt_tokens": 12184,
+   "output_tokens": 64
+  },
+  {
+   "action": "cat /testbed/src/Mapper/Tree/Builder/UnionNodeBuilder.php",
+   "thought": "I can see the issue now. The `ShapedArrayType::accepts()` method checks if there are excess keys and returns `false` if there are any. However, when `allowSuperfluousKeys` is enabled, this check should be skipped.\n\nThe problem is that in `UnionNodeBuilder::narrow()`, it doesn't actually try to build nodes for shaped arrays - it only handles scalar types. When we have a union of shaped arrays, it throws `CannotResolveTypeFromUnion` because none of the types match.\n\nLet me look more closely at the UnionNodeBuilder logic:",
+   "response": "I can see the issue now. The `ShapedArrayType::accepts()` method checks if there are excess keys and returns `false` if there are any. However, when `allowSuperfluousKeys` is enabled, this check should be skipped.\n\nThe problem is that in `UnionNodeBuilder::narrow()`, it doesn't actually try to build nodes for shaped arrays - it only handles scalar types. When we have a union of shaped arrays, it throws `CannotResolveTypeFromUnion` because none of the types match.\n\nLet me look more closely at the UnionNodeBuilder logic:",
+   "delay_time": 10.46,
+   "delay_time_orig": 7.77,
+   "prompt_tokens": 13072,
+   "output_tokens": 183
+  },
+  {
+   "action": "find /testbed/src -type f -name \"*.php\" | xargs grep -l \"class TreeNode\" | head -5",
+   "thought": "Now I understand the issue. The `UnionNodeBuilder::narrow()` method:\n\n1. Handles null types specially\n2. Handles scalar types with flexible casting\n3. For class types, it uses `tryToBuildClassNode` which actually builds nodes\n4. For everything else (including shaped arrays), it throws `CannotResolveTypeFromUnion`\n\nThe fix should be to try building nodes for each union type and see which one(s) succeed, similar to how it's done for class types. Let me check what happens when we build a node:",
+   "response": "Now I understand the issue. The `UnionNodeBuilder::narrow()` method:\n\n1. Handles null types specially\n2. Handles scalar types with flexible casting\n3. For class types, it uses `tryToBuildClassNode` which actually builds nodes\n4. For everything else (including shaped arrays), it throws `CannotResolveTypeFromUnion`\n\nThe fix should be to try building nodes for each union type and see which one(s) succeed, similar to how it's done for class types. Let me check what happens when we build a node:",
+   "delay_time": 11.15,
+   "delay_time_orig": 8.92,
+   "prompt_tokens": 14247,
+   "output_tokens": 192
+  },
+  {
+   "action": "cat /testbed/src/Mapper/Tree/Builder/TreeNode.php | head -150",
+   "thought": "",
+   "response": "",
+   "delay_time": 6.92,
+   "delay_time_orig": 5.24,
+   "prompt_tokens": 14472,
+   "output_tokens": 63
+  },
+  {
+   "action": "grep -r \"TooManyResolvedTypesFromUnion\" /testbed/src --include=\"*.php\" | head -5",
+   "thought": "Now I need to understand the proper solution. Looking at the code, I can see that:\n\n1. When building a union, the `UnionNodeBuilder` needs to determine which type from the union matches\n2. For class types, it tries to build an object node\n3. For scalar types, it checks if they can cast\n4. For other types (like shaped arrays), it currently throws an exception\n\nThe solution is to actually try building nodes for each non-scalar, non-class type in the union and see which one succeeds. Let me look at how this should work:",
+   "response": "Now I need to understand the proper solution. Looking at the code, I can see that:\n\n1. When building a union, the `UnionNodeBuilder` needs to determine which type from the union matches\n2. For class types, it tries to build an object node\n3. For scalar types, it checks if they can cast\n4. For other types (like shaped arrays), it currently throws an exception\n\nThe solution is to actually try building nodes for each non-scalar, non-class type in the union and see which one succeeds. Let me look at how this should work:",
+   "delay_time": 11.82,
+   "delay_time_orig": 5.43,
+   "prompt_tokens": 15855,
+   "output_tokens": 196
+  },
+  {
+   "action": "find /testbed -type f -name \"*.php\" | xargs grep -l \"1710262975\" | head -5",
+   "thought": "Let me check the PR description again - it mentions error code `1710262975` for `TooManyResolvedTypesFromUnion`. Let me search for this:",
+   "response": "Let me check the PR description again - it mentions error code `1710262975` for `TooManyResolvedTypesFromUnion`. Let me search for this:",
+   "delay_time": 9.09,
+   "delay_time_orig": 3.45,
+   "prompt_tokens": 16070,
+   "output_tokens": 112
+  },
+  {
+   "action": "find /testbed -type f -name \"*.php\" | xargs grep -l \"SourceIsNotNull\" | head -5",
+   "thought": "",
+   "response": "",
+   "delay_time": 8.03,
+   "delay_time_orig": 6.8,
+   "prompt_tokens": 16201,
+   "output_tokens": 79
+  },
+  {
+   "action": "find /testbed/tests -type f -name \"*.php\" | xargs grep -l \"1710262975\\|TooManyResolvedTypesFromUnion\" | head -5",
+   "thought": "Let me search in the tests directory:",
+   "response": "Let me search in the tests directory:",
+   "delay_time": 8.67,
+   "delay_time_orig": 9.24,
+   "prompt_tokens": 16299,
+   "output_tokens": 97
+  },
+  {
+   "action": "find /testbed/src/Mapper/Tree/Builder -type f -name \"*.php\" | xargs ls -1",
+   "thought": "The PR description mentions these error codes, but they might be new. Let me focus on understanding the core issue and fixing it.\n\nThe main problem is in `UnionNodeBuilder::narrow()`. When we have a union of shaped arrays (or other non-scalar, non-class types), it doesn't try to actually build nodes to see if they match. Instead, it immediately throws `CannotResolveTypeFromUnion`.\n\nThe fix should:\n1. Try building a node for each type in the union\n2. Collect all valid nodes\n3. If exactly one is valid, return that type\n4. If multiple are valid, we need to handle ambiguity (perhaps pick the most specific one)\n5. If none are valid, throw `CannotResolveTypeFromUnion`\n\nLet me look at how this is currently handled for array types:",
+   "response": "The PR description mentions these error codes, but they might be new. Let me focus on understanding the core issue and fixing it.\n\nThe main problem is in `UnionNodeBuilder::narrow()`. When we have a union of shaped arrays (or other non-scalar, non-class types), it doesn't try to actually build nodes to see if they match. Instead, it immediately throws `CannotResolveTypeFromUnion`.\n\nThe fix should:\n1. Try building a node for each type in the union\n2. Collect all valid nodes\n3. If exactly one is valid, return that type\n4. If multiple are valid, we need to handle ambiguity (perhaps pick the most specific one)\n5. If none are valid, throw `CannotResolveTypeFromUnion`\n\nLet me look at how this is currently handled for array types:",
+   "delay_time": 13.57,
+   "delay_time_orig": 8.96,
+   "prompt_tokens": 16415,
+   "output_tokens": 243
+  },
+  {
+   "action": "find /testbed/src/Type -type f -name \"*.php\" | xargs grep -l \"interface Type\" | head -3",
+   "thought": "Now let me check the Type hierarchy to understand what types we need to handle:",
+   "response": "Now let me check the Type hierarchy to understand what types we need to handle:",
+   "delay_time": 8.85,
+   "delay_time_orig": 7.98,
+   "prompt_tokens": 16948,
+   "output_tokens": 96
+  },
+  {
+   "action": "cat /testbed/src/Type/Type.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 7.6,
+   "delay_time_orig": 9.49,
+   "prompt_tokens": 17105,
+   "output_tokens": 57
+  },
+  {
+   "action": "cat > /tmp/union_fix.php << 'EOF'\n<?php\n\ndeclare(strict_types=1);\n\nnamespace CuyZ\\Valinor\\Mapper\\Tree\\Builder;\n\nuse CuyZ\\Valinor\\Definition\\Repository\\ClassDefinitionRepository;\nuse CuyZ\\Valinor\\Mapper\\Object\\Factory\\ObjectBuilderFactory;\nuse CuyZ\\Valinor\\Mapper\\Object\\FilteredObjectBuilder;\nuse CuyZ\\Valinor\\Mapper\\Object\\ObjectBuilder;\nuse CuyZ\\Valinor\\Mapper\\Tree\\Exception\\CannotResolveTypeFromUnion;\nuse CuyZ\\Valinor\\Mapper\\Tree\\Exception\\TooManyResolvedTypesFromUnion;\nuse CuyZ\\Valinor\\Mapper\\Tree\\Shell;\nuse CuyZ\\Valinor\\Type\\ScalarType;\nuse CuyZ\\Valinor\\Type\\Type;\nuse CuyZ\\Valinor\\Type\\ClassType;\nuse CuyZ\\Valinor\\Type\\Types\\NullType;\nuse CuyZ\\Valinor\\Type\\Types\\UnionType;\n\nuse function count;\n\n/** @internal */\nfinal class UnionNodeBuilder implements NodeBuilder\n{\n    public function __construct(\n        private NodeBuilder $delegate,\n        private ClassDefinitionRepository $classDefinitionRepository,\n        private ObjectBuilderFactory $objectBuilderFactory,\n        private ObjectNodeBuilder $objectNodeBuilder,\n        private bool $enableFlexibleCasting\n    ) {}\n\n    public function build(Shell $shell, RootNodeBuilder $rootBuilder): TreeNode\n    {\n        $type = $shell->type();\n\n        if (! $type instanceof UnionType) {\n            return $this->delegate->build($shell, $rootBuilder);\n        }\n\n        $classNode = $this->tryToBuildClassNode($type, $shell, $rootBuilder);\n\n        if ($classNode instanceof TreeNode) {\n            return $classNode;\n        }\n\n        $narrowedType = $this->narrow($type, $shell, $rootBuilder);\n\n        return $rootBuilder->build($shell->withType($narrowedType));\n    }\n\n    private function narrow(UnionType $type, Shell $shell, RootNodeBuilder $rootBuilder): Type\n    {\n        $subTypes = $type->types();\n\n        if ($shell->value() !== null && count($subTypes) === 2) {\n            if ($subTypes[0] instanceof NullType) {\n                return $subTypes[1];\n            } elseif ($subTypes[1] instanceof NullType) {\n                return $subTypes[0];\n            }\n        }\n\n        // Try scalar types with flexible casting\n        foreach ($subTypes as $subType) {\n            if (! $subType instanceof ScalarType) {\n                continue;\n            }\n\n            if (! $this->enableFlexibleCasting) {\n                continue;\n            }\n\n            if ($subType->canCast($shell->value())) {\n                return $subType;\n            }\n        }\n\n        // For non-scalar types, try to build nodes to see which ones match\n        $validTypes = [];\n        \n        foreach ($subTypes as $subType) {\n            if ($subType instanceof ScalarType) {\n                continue;\n            }\n            \n            if ($subType instanceof ClassType) {\n                continue;\n            }\n            \n            // Try building a node for this type\n            $node = $rootBuilder->build($shell->withType($subType));\n            \n            if ($node->isValid()) {\n                $validTypes[] = $subType;\n            }\n        }\n        \n        if (count($validTypes) === 0) {\n            throw new CannotResolveTypeFromUnion($shell->value(), $type);\n        }\n        \n        if (count($validTypes) > 1) {\n            throw new TooManyResolvedTypesFromUnion($shell->value(), $type, $validTypes);\n        }\n        \n        return $validTypes[0];\n    }\n\n    private function tryToBuildClassNode(UnionType $type, Shell $shell, RootNodeBuilder $rootBuilder): ?TreeNode\n    {\n        $classTypes = array_filter(\n            $type->types(),\n            fn (Type $type) => $type instanceof ClassType,\n        );\n\n        if (count($classTypes) === 0) {\n            return null;\n        }\n\n        $objectBuilder = $this->objectBuilder($shell->value(), ...$classTypes);\n\n        return $this->objectNodeBuilder->build($objectBuilder, $shell, $rootBuilder);\n    }\n\n    private function objectBuilder(mixed $value, ClassType ...$types): ObjectBuilder\n    {\n        $builders = [];\n\n        foreach ($types as $type) {\n            $class = $this->classDefinitionRepository->for($type);\n\n            $builders = [...$builders, ...$this->objectBuilderFactory->for($class)];\n        }\n\n        return new FilteredObjectBuilder($value, ...$builders);\n    }\n}\nEOF\ncat /tmp/union_fix.php\n",
+   "thought": "Good! All types have an `accepts()` method. Now let me understand the solution better. The issue is that when we have a union type with shaped arrays, the `UnionNodeBuilder::narrow()` method doesn't try to check if the value accepts any of the shaped array types.\n\nLooking at the code flow:\n1. `UnionNodeBuilder::build()` is called\n2. It first tries `tryToBuildClassNode()` for class types\n3. If no class types or it returns null, it calls `narrow()`\n4. `narrow()` only handles scalar types and throws exception for others\n\nThe fix should modify the `narrow()` method (or add logic before calling it) to:\n1. Try building nodes for each non-scalar, non-class type in the union\n2. Check which ones are valid\n3. Return the appropriate type or handle multiple matches\n\nLet me create a proper fix:",
+   "response": "Good! All types have an `accepts()` method. Now let me understand the solution better. The issue is that when we have a union type with shaped arrays, the `UnionNodeBuilder::narrow()` method doesn't try to check if the value accepts any of the shaped array types.\n\nLooking at the code flow:\n1. `UnionNodeBuilder::build()` is called\n2. It first tries `tryToBuildClassNode()` for class types\n3. If no class types or it returns null, it calls `narrow()`\n4. `narrow()` only handles scalar types and throws exception for others\n\nThe fix should modify the `narrow()` method (or add logic before calling it) to:\n1. Try building nodes for each non-scalar, non-class type in the union\n2. Check which ones are valid\n3. Return the appropriate type or handle multiple matches\n\nLet me create a proper fix:",
+   "delay_time": 57.52,
+   "delay_time_orig": 7.46,
+   "prompt_tokens": 17257,
+   "output_tokens": 1553
+  },
+  {
+   "action": "cat > /testbed/src/Mapper/Tree/Exception/TooManyResolvedTypesFromUnion.php << 'EOF'\n<?php\n\ndeclare(strict_types=1);\n\nnamespace CuyZ\\Valinor\\Mapper\\Tree\\Exception;\n\nuse CuyZ\\Valinor\\Mapper\\Tree\\Message\\ErrorMessage;\nuse CuyZ\\Valinor\\Mapper\\Tree\\Message\\HasParameters;\nuse CuyZ\\Valinor\\Type\\Type;\nuse CuyZ\\Valinor\\Type\\Types\\UnionType;\nuse CuyZ\\Valinor\\Utility\\String\\StringFormatter;\nuse CuyZ\\Valinor\\Utility\\TypeHelper;\nuse RuntimeException;\n\nuse function array_map;\nuse function implode;\n\n/** @internal */\nfinal class TooManyResolvedTypesFromUnion extends RuntimeException implements ErrorMessage, HasParameters\n{\n    private string $body;\n\n    /** @var array<string, string> */\n    private array $parameters;\n\n    /**\n     * @param Type[] $resolvedTypes\n     */\n    public function __construct(mixed $source, UnionType $unionType, array $resolvedTypes)\n    {\n        $this->parameters = [\n            'allowed_types' => implode(\n                ', ',\n                array_map(TypeHelper::dump(...), $unionType->types())\n            ),\n            'resolved_types' => implode(\n                ', ',\n                array_map(TypeHelper::dump(...), $resolvedTypes)\n            ),\n        ];\n\n        $this->body = 'Value {source_value} matches multiple types from union: {resolved_types}.';\n\n        parent::__construct(StringFormatter::for($this), 1710262975);\n    }\n\n    public function body(): string\n    {\n        return $this->body;\n    }\n\n    public function parameters(): array\n    {\n        return $this->parameters;\n    }\n}\nEOF\n",
+   "thought": "Now I need to create the `TooManyResolvedTypesFromUnion` exception class:",
+   "response": "Now I need to create the `TooManyResolvedTypesFromUnion` exception class:",
+   "delay_time": 25.13,
+   "delay_time_orig": 8.56,
+   "prompt_tokens": 20086,
+   "output_tokens": 553
+  },
+  {
+   "action": "cp /tmp/union_fix.php /testbed/src/Mapper/Tree/Builder/UnionNodeBuilder.php",
+   "thought": "Now let me apply the fix to the UnionNodeBuilder:",
+   "response": "Now let me apply the fix to the UnionNodeBuilder:",
+   "delay_time": 9.55,
+   "delay_time_orig": 6.56,
+   "prompt_tokens": 20658,
+   "output_tokens": 80
+  },
+  {
+   "action": "cd /testbed && php reproduce_issue.php",
+   "thought": "Now let's test if our fix works:",
+   "response": "Now let's test if our fix works:",
+   "delay_time": 8.99,
+   "delay_time_orig": 3.85,
+   "prompt_tokens": 20757,
+   "output_tokens": 62
+  },
+  {
+   "action": "cd /testbed && vendor/bin/phpunit tests/Integration/Mapping/Other/SuperfluousKeysMappingTest.php",
+   "thought": "Excellent! All tests pass now. Let me run the existing test suite to make sure we didn't break anything:",
+   "response": "Excellent! All tests pass now. Let me run the existing test suite to make sure we didn't break anything:",
+   "delay_time": 10.19,
+   "delay_time_orig": 4.41,
+   "prompt_tokens": 21281,
+   "output_tokens": 93
+  },
+  {
+   "action": "cd /testbed && vendor/bin/phpunit tests/Integration/Mapping/Object/UnionOfObjectsMappingTest.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 9.42,
+   "delay_time_orig": 3.97,
+   "prompt_tokens": 21473,
+   "output_tokens": 68
+  },
+  {
+   "action": "cd /testbed && vendor/bin/phpunit tests/Integration/Mapping --filter Union 2>&1 | head -50",
+   "thought": "Great! Let me run a broader set of tests to ensure we haven't broken anything:",
+   "response": "Great! Let me run a broader set of tests to ensure we haven't broken anything:",
+   "delay_time": 10.18,
+   "delay_time_orig": 8.53,
+   "prompt_tokens": 21640,
+   "output_tokens": 89
+  },
+  {
+   "action": "cd /testbed && vendor/bin/phpunit tests/Unit/Mapper/Tree/Builder/UnionNodeBuilderTest.php 2>&1 | head -100",
+   "thought": "",
+   "response": "",
+   "delay_time": 9.91,
+   "delay_time_orig": 3.18,
+   "prompt_tokens": 21829,
+   "output_tokens": 79
+  },
+  {
+   "action": "cd /testbed && vendor/bin/phpunit tests/Unit/Mapper 2>&1 | tail -20",
+   "thought": "Let me run all the mapper tests:",
+   "response": "Let me run all the mapper tests:",
+   "delay_time": 9.89,
+   "delay_time_orig": 6.88,
+   "prompt_tokens": 21966,
+   "output_tokens": 77
+  },
+  {
+   "action": "cd /testbed && vendor/bin/phpunit tests/Integration 2>&1 | tail -30",
+   "thought": "",
+   "response": "",
+   "delay_time": 9.66,
+   "delay_time_orig": 5.58,
+   "prompt_tokens": 22181,
+   "output_tokens": 68
+  },
+  {
+   "action": "cat > /testbed/test_edge_cases.php << 'EOF'\n<?php\n\nuse CuyZ\\Valinor\\Mapper\\Source\\Source;\nuse CuyZ\\Valinor\\MapperBuilder;\n\nrequire('vendor/autoload.php');\n\necho \"Test 1: Union with three shaped arrays\\n\";\ntry {\n    $payload = (new MapperBuilder())\n        ->allowSuperfluousKeys()\n        ->mapper()\n        ->map(\n            <<<'EOT'\n                array { status: 200, data: string } | array { status: 400, error: string } | array { status: 500, message: string }\n                EOT,\n            ['status' => 500, 'message' => 'Server error', 'extra' => 'ignored']\n        );\n\n    var_dump($payload);\n    echo \"SUCCESS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\\n\";\n}\n\necho \"Test 2: Union where value matches multiple types (should fail)\\n\";\ntry {\n    $payload = (new MapperBuilder())\n        ->allowSuperfluousKeys()\n        ->mapper()\n        ->map(\n            <<<'EOT'\n                array { foo: string } | array { foo: string, bar: int }\n                EOT,\n            ['foo' => 'test', 'bar' => 42]\n        );\n\n    var_dump($payload);\n    echo \"UNEXPECTED SUCCESS - should have failed\\n\\n\";\n} catch (Throwable $e) {\n    echo \"EXPECTED FAILURE: \" . $e->getMessage() . \"\\n\\n\";\n}\n\necho \"Test 3: Union of list and shaped array\\n\";\ntry {\n    $payload = (new MapperBuilder())\n        ->mapper()\n        ->map(\n            <<<'EOT'\n                list<int> | array { foo: string }\n                EOT,\n            [1, 2, 3]\n        );\n\n    var_dump($payload);\n    echo \"SUCCESS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\\n\";\n}\n\necho \"Test 4: Union with nested unions\\n\";\ntry {\n    $payload = (new MapperBuilder())\n        ->allowSuperfluousKeys()\n        ->mapper()\n        ->map(\n            <<<'EOT'\n                array { \n                    status: 200, \n                    data: array { foo: string } | array { bar: int }\n                }\n                EOT,\n            ['status' => 200, 'data' => ['bar' => 42, 'extra' => 'ignored']]\n        );\n\n    var_dump($payload);\n    echo \"SUCCESS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\\n\";\n}\n\necho \"Test 5: Union with null and shaped array\\n\";\ntry {\n    $payload = (new MapperBuilder())\n        ->allowSuperfluousKeys()\n        ->mapper()\n        ->map(\n            <<<'EOT'\n                null | array { foo: string }\n                EOT,\n            ['foo' => 'test', 'extra' => 'ignored']\n        );\n\n    var_dump($payload);\n    echo \"SUCCESS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\\n\";\n}\n\necho \"Test 6: Union with null value\\n\";\ntry {\n    $payload = (new MapperBuilder())\n        ->mapper()\n        ->map(\n            <<<'EOT'\n                null | array { foo: string }\n                EOT,\n            null\n        );\n\n    var_dump($payload);\n    echo \"SUCCESS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\\n\";\n}\n\necho \"Test 7: Array of union types\\n\";\ntry {\n    $payload = (new MapperBuilder())\n        ->allowSuperfluousKeys()\n        ->mapper()\n        ->map(\n            <<<'EOT'\n                list<array { status: 200 } | array { status: 400 }>\n                EOT,\n            [\n                ['status' => 200, 'extra' => 'ignored'],\n                ['status' => 400, 'extra' => 'also ignored']\n            ]\n        );\n\n    var_dump($payload);\n    echo \"SUCCESS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\\n\";\n}\nEOF\n",
+   "thought": "Perfect! All tests pass. Now let me create a more comprehensive test to verify edge cases:",
+   "response": "Perfect! All tests pass. Now let me create a more comprehensive test to verify edge cases:",
+   "delay_time": 53.48,
+   "delay_time_orig": 8.63,
+   "prompt_tokens": 22441,
+   "output_tokens": 1380
+  },
+  {
+   "action": "cd /testbed && php test_edge_cases.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 9.85,
+   "delay_time_orig": 6.86,
+   "prompt_tokens": 23840,
+   "output_tokens": 57
+  },
+  {
+   "action": "cat > /testbed/test_ambiguous.php << 'EOF'\n<?php\n\nuse CuyZ\\Valinor\\MapperBuilder;\n\nrequire('vendor/autoload.php');\n\necho \"Test: Union where value matches multiple types WITHOUT allowSuperfluousKeys\\n\";\ntry {\n    $payload = (new MapperBuilder())\n        ->mapper()\n        ->map(\n            <<<'EOT'\n                array { foo: string } | array { foo: string, bar: int }\n                EOT,\n            ['foo' => 'test', 'bar' => 42]\n        );\n\n    var_dump($payload);\n    echo \"SUCCESS (should pick the most specific match)\\n\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\\n\";\n}\nEOF\n",
+   "thought": "Test 2 shows an issue - when a value matches multiple union types, it should fail. However, with `allowSuperfluousKeys`, both `array { foo: string }` and `array { foo: string, bar: int }` can match the input `['foo' => 'test', 'bar' => 42]`. \n\nLet me check what happens without `allowSuperfluousKeys`:",
+   "response": "Test 2 shows an issue - when a value matches multiple union types, it should fail. However, with `allowSuperfluousKeys`, both `array { foo: string }` and `array { foo: string, bar: int }` can match the input `['foo' => 'test', 'bar' => 42]`. \n\nLet me check what happens without `allowSuperfluousKeys`:",
+   "delay_time": 20.11,
+   "delay_time_orig": 7.28,
+   "prompt_tokens": 24335,
+   "output_tokens": 360
+  },
+  {
+   "action": "cd /testbed && php test_ambiguous.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 10.14,
+   "delay_time_orig": 3.6,
+   "prompt_tokens": 24714,
+   "output_tokens": 57
+  },
+  {
+   "action": "cat > /testbed/test_ambiguous2.php << 'EOF'\n<?php\n\nuse CuyZ\\Valinor\\MapperBuilder;\n\nrequire('vendor/autoload.php');\n\necho \"Test: Union where value matches multiple types WITH allowSuperfluousKeys\\n\";\ntry {\n    $payload = (new MapperBuilder())\n        ->allowSuperfluousKeys()\n        ->mapper()\n        ->map(\n            <<<'EOT'\n                array { foo: string } | array { foo: string, bar: int }\n                EOT,\n            ['foo' => 'test', 'bar' => 42]\n        );\n\n    var_dump($payload);\n    echo \"UNEXPECTED SUCCESS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"EXPECTED FAILURE (ambiguous match): \" . $e->getMessage() . \"\\n\\n\";\n}\nEOF\n",
+   "thought": "Interesting! Even without `allowSuperfluousKeys`, it succeeds. This is actually correct behavior because:\n1. The first type `array { foo: string }` would fail validation (has extra key 'bar')\n2. The second type `array { foo: string, bar: int }` passes validation\n\nSo our implementation is working correctly - it tries each type and picks the one that validates successfully. When `allowSuperfluousKeys` is enabled, both types would succeed, which would trigger the \"too many resolved types\" error. Let me verify this:",
+   "response": "Interesting! Even without `allowSuperfluousKeys`, it succeeds. This is actually correct behavior because:\n1. The first type `array { foo: string }` would fail validation (has extra key 'bar')\n2. The second type `array { foo: string, bar: int }` passes validation\n\nSo our implementation is working correctly - it tries each type and picks the one that validates successfully. When `allowSuperfluousKeys` is enabled, both types would succeed, which would trigger the \"too many resolved types\" error. Let me verify this:",
+   "delay_time": 21.55,
+   "delay_time_orig": 5.17,
+   "prompt_tokens": 24862,
+   "output_tokens": 398
+  },
+  {
+   "action": "cd /testbed && php test_ambiguous2.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 10.36,
+   "delay_time_orig": 10.0,
+   "prompt_tokens": 25279,
+   "output_tokens": 58
+  },
+  {
+   "action": "cat > /testbed/test_debug.php << 'EOF'\n<?php\n\nuse CuyZ\\Valinor\\MapperBuilder;\n\nrequire('vendor/autoload.php');\n\n// Test if both types actually match\n$type1 = 'array { foo: string }';\n$type2 = 'array { foo: string, bar: int }';\n$value = ['foo' => 'test', 'bar' => 42];\n\necho \"Testing type 1 without allowSuperfluousKeys:\\n\";\ntry {\n    $result = (new MapperBuilder())->mapper()->map($type1, $value);\n    echo \"SUCCESS\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\";\n}\n\necho \"\\nTesting type 1 with allowSuperfluousKeys:\\n\";\ntry {\n    $result = (new MapperBuilder())->allowSuperfluousKeys()->mapper()->map($type1, $value);\n    echo \"SUCCESS\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\";\n}\n\necho \"\\nTesting type 2 without allowSuperfluousKeys:\\n\";\ntry {\n    $result = (new MapperBuilder())->mapper()->map($type2, $value);\n    echo \"SUCCESS\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\";\n}\n\necho \"\\nTesting type 2 with allowSuperfluousKeys:\\n\";\ntry {\n    $result = (new MapperBuilder())->allowSuperfluousKeys()->mapper()->map($type2, $value);\n    echo \"SUCCESS\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\";\n}\nEOF\n",
+   "thought": "Hmm, it's not throwing the \"too many resolved types\" error. Let me debug this by adding some logging:",
+   "response": "Hmm, it's not throwing the \"too many resolved types\" error. Let me debug this by adding some logging:",
+   "delay_time": 27.81,
+   "delay_time_orig": 8.03,
+   "prompt_tokens": 25422,
+   "output_tokens": 580
+  },
+  {
+   "action": "cd /testbed && php test_debug.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 10.57,
+   "delay_time_orig": 6.68,
+   "prompt_tokens": 26021,
+   "output_tokens": 57
+  },
+  {
+   "action": "cat /testbed/src/Mapper/Tree/Builder/UnionNodeBuilder.php | grep -A 30 \"private function narrow\"",
+   "thought": "Good! So with `allowSuperfluousKeys`, both types should succeed. Let me check why the union isn't throwing an error. The issue might be that we're checking validity after building, but the node builder might be returning early on the first successful match. Let me review the code again:",
+   "response": "Good! So with `allowSuperfluousKeys`, both types should succeed. Let me check why the union isn't throwing an error. The issue might be that we're checking validity after building, but the node builder might be returning early on the first successful match. Let me review the code again:",
+   "delay_time": 13.26,
+   "delay_time_orig": 8.38,
+   "prompt_tokens": 26190,
+   "output_tokens": 136
+  },
+  {
+   "action": "cat > /testbed/test_debug2.php << 'EOF'\n<?php\n\nuse CuyZ\\Valinor\\MapperBuilder;\n\nrequire('vendor/autoload.php');\n\n// Patch the UnionNodeBuilder temporarily to add logging\n$reflection = new ReflectionClass('CuyZ\\Valinor\\Mapper\\Tree\\Builder\\UnionNodeBuilder');\n$file = $reflection->getFileName();\n$content = file_get_contents($file);\n\n// Add debug logging\n$debugContent = str_replace(\n    '$validTypes = [];',\n    \"$validTypes = [];\\n        error_log('DEBUG: Checking union with ' . count(\\$subTypes) . ' types');\",\n    $content\n);\n\n$debugContent = str_replace(\n    'if ($node->isValid()) {',\n    \"error_log('DEBUG: Type ' . \\$subType->toString() . ' is valid: ' . (\\$node->isValid() ? 'yes' : 'no'));\\n            if (\\$node->isValid()) {\",\n    $debugContent\n);\n\n$debugContent = str_replace(\n    'if (count($validTypes) > 1) {',\n    \"error_log('DEBUG: Found ' . count(\\$validTypes) . ' valid types');\\n        if (count(\\$validTypes) > 1) {\",\n    $debugContent\n);\n\nfile_put_contents($file, $debugContent);\n\necho \"Test: Union where value matches multiple types WITH allowSuperfluousKeys\\n\";\ntry {\n    $payload = (new MapperBuilder())\n        ->allowSuperfluousKeys()\n        ->mapper()\n        ->map(\n            <<<'EOT'\n                array { foo: string } | array { foo: string, bar: int }\n                EOT,\n            ['foo' => 'test', 'bar' => 42]\n        );\n\n    var_dump($payload);\n    echo \"SUCCESS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\\n\";\n}\n\n// Restore original file\nfile_put_contents($file, $content);\nEOF\n",
+   "thought": "The logic looks correct. Let me add some debug output to see what's happening:",
+   "response": "The logic looks correct. Let me add some debug output to see what's happening:",
+   "delay_time": 29.67,
+   "delay_time_orig": 8.76,
+   "prompt_tokens": 26614,
+   "output_tokens": 624
+  },
+  {
+   "action": "cd /testbed && php test_debug2.php 2>&1",
+   "thought": "",
+   "response": "",
+   "delay_time": 11.15,
+   "delay_time_orig": 3.52,
+   "prompt_tokens": 27257,
+   "output_tokens": 62
+  },
+  {
+   "action": "cat /testbed/src/Mapper/Tree/Builder/UnionNodeBuilder.php",
+   "thought": "The string replacement didn't work properly. Let me restore the file and check it manually:",
+   "response": "The string replacement didn't work properly. Let me restore the file and check it manually:",
+   "delay_time": 11.81,
+   "delay_time_orig": 9.81,
+   "prompt_tokens": 27423,
+   "output_tokens": 80
+  },
+  {
+   "action": "cat > /testbed/test_simple_debug.php << 'EOF'\n<?php\n\nrequire('vendor/autoload.php');\n\nuse CuyZ\\Valinor\\MapperBuilder;\n\n$mapper = (new MapperBuilder())->allowSuperfluousKeys()->mapper();\n\n// Test building individual types\necho \"Building type 1:\\n\";\ntry {\n    $result = $mapper->map('array { foo: string }', ['foo' => 'test', 'bar' => 42]);\n    echo \"Valid\\n\";\n} catch (Throwable $e) {\n    echo \"Invalid: \" . $e->getMessage() . \"\\n\";\n}\n\necho \"\\nBuilding type 2:\\n\";\ntry {\n    $result = $mapper->map('array { foo: string, bar: int }', ['foo' => 'test', 'bar' => 42]);\n    echo \"Valid\\n\";\n} catch (Throwable $e) {\n    echo \"Invalid: \" . $e->getMessage() . \"\\n\";\n}\n\necho \"\\nBuilding union:\\n\";\ntry {\n    $result = $mapper->map('array { foo: string } | array { foo: string, bar: int }', ['foo' => 'test', 'bar' => 42]);\n    echo \"Success - Result: \";\n    var_dump($result);\n} catch (Throwable $e) {\n    echo \"Failed: \" . $e->getMessage() . \"\\n\";\n    echo \"Error code: \" . $e->getCode() . \"\\n\";\n}\nEOF\n",
+   "thought": "The file looks good. Let me trace through the logic manually. When we have:\n- Union: `array { foo: string } | array { foo: string, bar: int }`\n- Value: `['foo' => 'test', 'bar' => 42]`\n- With `allowSuperfluousKeys`\n\nThe `narrow()` method should:\n1. Skip the null check (value is not null)\n2. Skip scalar types (these are shaped arrays, not scalars)\n3. Loop through subTypes and build nodes for each\n4. Both should be valid with allowSuperfluousKeys\n5. Should throw TooManyResolvedTypesFromUnion\n\nLet me create a simple test to see what's happening:",
+   "response": "The file looks good. Let me trace through the logic manually. When we have:\n- Union: `array { foo: string } | array { foo: string, bar: int }`\n- Value: `['foo' => 'test', 'bar' => 42]`\n- With `allowSuperfluousKeys`\n\nThe `narrow()` method should:\n1. Skip the null check (value is not null)\n2. Skip scalar types (these are shaped arrays, not scalars)\n3. Loop through subTypes and build nodes for each\n4. Both should be valid with allowSuperfluousKeys\n5. Should throw TooManyResolvedTypesFromUnion\n\nLet me create a simple test to see what's happening:",
+   "delay_time": 30.49,
+   "delay_time_orig": 7.5,
+   "prompt_tokens": 28779,
+   "output_tokens": 627
+  },
+  {
+   "action": "cd /testbed && php test_simple_debug.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 11.74,
+   "delay_time_orig": 6.15,
+   "prompt_tokens": 29425,
+   "output_tokens": 58
+  },
+  {
+   "action": "cat > /testbed/src/Mapper/Tree/Builder/UnionNodeBuilderDebug.php << 'EOF'\n<?php\n\ndeclare(strict_types=1);\n\nnamespace CuyZ\\Valinor\\Mapper\\Tree\\Builder;\n\nuse CuyZ\\Valinor\\Definition\\Repository\\ClassDefinitionRepository;\nuse CuyZ\\Valinor\\Mapper\\Object\\Factory\\ObjectBuilderFactory;\nuse CuyZ\\Valinor\\Mapper\\Object\\FilteredObjectBuilder;\nuse CuyZ\\Valinor\\Mapper\\Object\\ObjectBuilder;\nuse CuyZ\\Valinor\\Mapper\\Tree\\Exception\\CannotResolveTypeFromUnion;\nuse CuyZ\\Valinor\\Mapper\\Tree\\Exception\\TooManyResolvedTypesFromUnion;\nuse CuyZ\\Valinor\\Mapper\\Tree\\Shell;\nuse CuyZ\\Valinor\\Type\\ScalarType;\nuse CuyZ\\Valinor\\Type\\Type;\nuse CuyZ\\Valinor\\Type\\ClassType;\nuse CuyZ\\Valinor\\Type\\Types\\NullType;\nuse CuyZ\\Valinor\\Type\\Types\\UnionType;\n\nuse function count;\n\n/** @internal */\nfinal class UnionNodeBuilderDebug implements NodeBuilder\n{\n    public function __construct(\n        private NodeBuilder $delegate,\n        private ClassDefinitionRepository $classDefinitionRepository,\n        private ObjectBuilderFactory $objectBuilderFactory,\n        private ObjectNodeBuilder $objectNodeBuilder,\n        private bool $enableFlexibleCasting\n    ) {}\n\n    public function build(Shell $shell, RootNodeBuilder $rootBuilder): TreeNode\n    {\n        $type = $shell->type();\n\n        if (! $type instanceof UnionType) {\n            return $this->delegate->build($shell, $rootBuilder);\n        }\n\n        file_put_contents('/tmp/union_debug.log', \"DEBUG: Processing union type\\n\", FILE_APPEND);\n\n        $classNode = $this->tryToBuildClassNode($type, $shell, $rootBuilder);\n\n        if ($classNode instanceof TreeNode) {\n            return $classNode;\n        }\n\n        $narrowedType = $this->narrow($type, $shell, $rootBuilder);\n\n        return $rootBuilder->build($shell->withType($narrowedType));\n    }\n\n    private function narrow(UnionType $type, Shell $shell, RootNodeBuilder $rootBuilder): Type\n    {\n        $subTypes = $type->types();\n\n        file_put_contents('/tmp/union_debug.log', \"DEBUG: Narrowing with \" . count($subTypes) . \" subtypes\\n\", FILE_APPEND);\n\n        if ($shell->value() !== null && count($subTypes) === 2) {\n            if ($subTypes[0] instanceof NullType) {\n                file_put_contents('/tmp/union_debug.log', \"DEBUG: Returning non-null type (first is null)\\n\", FILE_APPEND);\n                return $subTypes[1];\n            } elseif ($subTypes[1] instanceof NullType) {\n                file_put_contents('/tmp/union_debug.log', \"DEBUG: Returning non-null type (second is null)\\n\", FILE_APPEND);\n                return $subTypes[0];\n            }\n        }\n\n        // Try scalar types with flexible casting\n        foreach ($subTypes as $subType) {\n            if (! $subType instanceof ScalarType) {\n                continue;\n            }\n\n            if (! $this->enableFlexibleCasting) {\n                continue;\n            }\n\n            if ($subType->canCast($shell->value())) {\n                file_put_contents('/tmp/union_debug.log', \"DEBUG: Scalar type matched\\n\", FILE_APPEND);\n                return $subType;\n            }\n        }\n\n        // For non-scalar types, try to build nodes to see which ones match\n        $validTypes = [];\n        \n        foreach ($subTypes as $subType) {\n            if ($subType instanceof ScalarType) {\n                continue;\n            }\n            \n            if ($subType instanceof ClassType) {\n                continue;\n            }\n            \n            file_put_contents('/tmp/union_debug.log', \"DEBUG: Trying type: \" . $subType->toString() . \"\\n\", FILE_APPEND);\n            \n            // Try building a node for this type\n            $node = $rootBuilder->build($shell->withType($subType));\n            \n            file_put_contents('/tmp/union_debug.log', \"DEBUG: Node valid: \" . ($node->isValid() ? 'yes' : 'no') . \"\\n\", FILE_APPEND);\n            \n            if ($node->isValid()) {\n                $validTypes[] = $subType;\n            }\n        }\n        \n        file_put_contents('/tmp/union_debug.log', \"DEBUG: Found \" . count($validTypes) . \" valid types\\n\", FILE_APPEND);\n        \n        if (count($validTypes) === 0) {\n            throw new CannotResolveTypeFromUnion($shell->value(), $type);\n        }\n        \n        if (count($validTypes) > 1) {\n            throw new TooManyResolvedTypesFromUnion($shell->value(), $type, $validTypes);\n        }\n        \n        return $validTypes[0];\n    }\n\n    private function tryToBuildClassNode(UnionType $type, Shell $shell, RootNodeBuilder $rootBuilder): ?TreeNode\n    {\n        $classTypes = array_filter(\n            $type->types(),\n            fn (Type $type) => $type instanceof ClassType,\n        );\n\n        if (count($classTypes) === 0) {\n            return null;\n        }\n\n        $objectBuilder = $this->objectBuilder($shell->value(), ...$classTypes);\n\n        return $this->objectNodeBuilder->build($objectBuilder, $shell, $rootBuilder);\n    }\n\n    private function objectBuilder(mixed $value, ClassType ...$types): ObjectBuilder\n    {\n        $builders = [];\n\n        foreach ($types as $type) {\n            $class = $this->classDefinitionRepository->for($type);\n\n            $builders = [...$builders, ...$this->objectBuilderFactory->for($class)];\n        }\n\n        return new FilteredObjectBuilder($value, ...$builders);\n    }\n}\nEOF\n",
+   "thought": "So both types are valid individually, but the union doesn't throw an error. This means our code isn't being executed or there's an issue with how we're detecting multiple valid types. Let me check if maybe the first type is being returned early:",
+   "response": "So both types are valid individually, but the union doesn't throw an error. This means our code isn't being executed or there's an issue with how we're detecting multiple valid types. Let me check if maybe the first type is being returned early:",
+   "delay_time": 66.86,
+   "delay_time_orig": 7.76,
+   "prompt_tokens": 29574,
+   "output_tokens": 1710
+  },
+  {
+   "action": "cat > /testbed/test_type_check.php << 'EOF'\n<?php\n\nrequire('vendor/autoload.php');\n\nuse CuyZ\\Valinor\\Type\\Parser\\TypeParser;\nuse CuyZ\\Valinor\\Type\\Lexer\\TypeLexer;\nuse CuyZ\\Valinor\\Type\\Parser\\Factory\\TypeParserFactory;\n\n$factory = new TypeParserFactory();\n$parser = $factory->get();\n\n$type = $parser->parse('array { foo: string } | array { foo: string, bar: int }');\n\necho \"Type: \" . get_class($type) . \"\\n\";\necho \"String: \" . $type->toString() . \"\\n\";\n\nif ($type instanceof \\CuyZ\\Valinor\\Type\\Types\\UnionType) {\n    echo \"Is UnionType\\n\";\n    $subTypes = $type->types();\n    foreach ($subTypes as $i => $subType) {\n        echo \"  SubType $i: \" . get_class($subType) . \" - \" . $subType->toString() . \"\\n\";\n        echo \"    Is ScalarType: \" . ($subType instanceof \\CuyZ\\Valinor\\Type\\ScalarType ? 'yes' : 'no') . \"\\n\";\n        echo \"    Is ClassType: \" . ($subType instanceof \\CuyZ\\Valinor\\Type\\ClassType ? 'yes' : 'no') . \"\\n\";\n    }\n}\nEOF\n",
+   "thought": "Actually, wait. I just realized something - maybe the issue is that when we call `$rootBuilder->build($shell->withType($subType))`, it recursively calls back into the UnionNodeBuilder! Let me check if there's a cycle or early return happening.\n\nActually, looking at the code more carefully, I see the issue now. When we have shaped arrays in a union, they're not ScalarType and not ClassType, so they go through our new logic. However, I need to verify that the logic is actually being reached.\n\nLet me look at what types are involved:",
+   "response": "Actually, wait. I just realized something - maybe the issue is that when we call `$rootBuilder->build($shell->withType($subType))`, it recursively calls back into the UnionNodeBuilder! Let me check if there's a cycle or early return happening.\n\nActually, looking at the code more carefully, I see the issue now. When we have shaped arrays in a union, they're not ScalarType and not ClassType, so they go through our new logic. However, I need to verify that the logic is actually being reached.\n\nLet me look at what types are involved:",
+   "delay_time": 29.33,
+   "delay_time_orig": 5.41,
+   "prompt_tokens": 31303,
+   "output_tokens": 567
+  },
+  {
+   "action": "cd /testbed && php test_type_check.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 12.56,
+   "delay_time_orig": 9.15,
+   "prompt_tokens": 31889,
+   "output_tokens": 58
+  },
+  {
+   "action": "grep -r \"TypeParserFactory\" /testbed/src --include=\"*.php\" | head -5",
+   "thought": "Let me check the actual Container setup:",
+   "response": "Let me check the actual Container setup:",
+   "delay_time": 13.54,
+   "delay_time_orig": 8.46,
+   "prompt_tokens": 32031,
+   "output_tokens": 86
+  },
+  {
+   "action": "cat /testbed/src/Mapper/Tree/Builder/UnionNodeBuilder.php | grep -A 50 \"For non-scalar types\"",
+   "thought": "Let me think about this differently. The issue might be that when we build a node for a shaped array type, it's actually succeeding but the validation happens later. Let me trace through what should happen:\n\n1. UnionNodeBuilder.build() is called with union type\n2. tryToBuildClassNode returns null (no class types)\n3. narrow() is called\n4. We loop through subTypes and build nodes\n5. Both nodes should be valid with allowSuperfluousKeys\n6. We should detect 2 valid types and throw TooManyResolvedTypesFromUnion\n\nBut we're not throwing the exception, which means either:\n- Only one type is being marked as valid\n- The code isn't being reached\n- There's an early return somewhere\n\nLet me check if maybe there's caching or something preventing the second type from being checked. Actually, I wonder if the issue is that we're returning early on the first valid match instead of checking all types. Let me look at the code again more carefully:",
+   "response": "Let me think about this differently. The issue might be that when we build a node for a shaped array type, it's actually succeeding but the validation happens later. Let me trace through what should happen:\n\n1. UnionNodeBuilder.build() is called with union type\n2. tryToBuildClassNode returns null (no class types)\n3. narrow() is called\n4. We loop through subTypes and build nodes\n5. Both nodes should be valid with allowSuperfluousKeys\n6. We should detect 2 valid types and throw TooManyResolvedTypesFromUnion\n\nBut we're not throwing the exception, which means either:\n- Only one type is being marked as valid\n- The code isn't being reached\n- There's an early return somewhere\n\nLet me check if maybe there's caching or something preventing the second type from being checked. Actually, I wonder if the issue is that we're returning early on the first valid match instead of checking all types. Let me look at the code again more carefully:",
+   "delay_time": 20.33,
+   "delay_time_orig": 7.48,
+   "prompt_tokens": 32278,
+   "output_tokens": 287
+  },
+  {
+   "action": "cat > /tmp/union_debug.php << 'EOFPHP'\n<?php\n\ndeclare(strict_types=1);\n\nnamespace CuyZ\\Valinor\\Mapper\\Tree\\Builder;\n\nuse CuyZ\\Valinor\\Definition\\Repository\\ClassDefinitionRepository;\nuse CuyZ\\Valinor\\Mapper\\Object\\Factory\\ObjectBuilderFactory;\nuse CuyZ\\Valinor\\Mapper\\Object\\FilteredObjectBuilder;\nuse CuyZ\\Valinor\\Mapper\\Object\\ObjectBuilder;\nuse CuyZ\\Valinor\\Mapper\\Tree\\Exception\\CannotResolveTypeFromUnion;\nuse CuyZ\\Valinor\\Mapper\\Tree\\Exception\\TooManyResolvedTypesFromUnion;\nuse CuyZ\\Valinor\\Mapper\\Tree\\Shell;\nuse CuyZ\\Valinor\\Type\\ScalarType;\nuse CuyZ\\Valinor\\Type\\Type;\nuse CuyZ\\Valinor\\Type\\ClassType;\nuse CuyZ\\Valinor\\Type\\Types\\NullType;\nuse CuyZ\\Valinor\\Type\\Types\\UnionType;\n\nuse function count;\n\n/** @internal */\nfinal class UnionNodeBuilder implements NodeBuilder\n{\n    public function __construct(\n        private NodeBuilder $delegate,\n        private ClassDefinitionRepository $classDefinitionRepository,\n        private ObjectBuilderFactory $objectBuilderFactory,\n        private ObjectNodeBuilder $objectNodeBuilder,\n        private bool $enableFlexibleCasting\n    ) {}\n\n    public function build(Shell $shell, RootNodeBuilder $rootBuilder): TreeNode\n    {\n        $type = $shell->type();\n\n        if (! $type instanceof UnionType) {\n            return $this->delegate->build($shell, $rootBuilder);\n        }\n\n        $classNode = $this->tryToBuildClassNode($type, $shell, $rootBuilder);\n\n        if ($classNode instanceof TreeNode) {\n            return $classNode;\n        }\n\n        $narrowedType = $this->narrow($type, $shell, $rootBuilder);\n\n        return $rootBuilder->build($shell->withType($narrowedType));\n    }\n\n    private function narrow(UnionType $type, Shell $shell, RootNodeBuilder $rootBuilder): Type\n    {\n        $subTypes = $type->types();\n\n        if ($shell->value() !== null && count($subTypes) === 2) {\n            if ($subTypes[0] instanceof NullType) {\n                return $subTypes[1];\n            } elseif ($subTypes[1] instanceof NullType) {\n                return $subTypes[0];\n            }\n        }\n\n        // Try scalar types with flexible casting\n        foreach ($subTypes as $subType) {\n            if (! $subType instanceof ScalarType) {\n                continue;\n            }\n\n            if (! $this->enableFlexibleCasting) {\n                continue;\n            }\n\n            if ($subType->canCast($shell->value())) {\n                return $subType;\n            }\n        }\n\n        // For non-scalar types, try to build nodes to see which ones match\n        $validTypes = [];\n        \n        error_log(\"DEBUG: Checking \" . count($subTypes) . \" subtypes for union\");\n        \n        foreach ($subTypes as $subType) {\n            if ($subType instanceof ScalarType) {\n                continue;\n            }\n            \n            if ($subType instanceof ClassType) {\n                continue;\n            }\n            \n            error_log(\"DEBUG: Trying type: \" . $subType->toString());\n            \n            // Try building a node for this type\n            $node = $rootBuilder->build($shell->withType($subType));\n            \n            error_log(\"DEBUG: Node isValid=\" . ($node->isValid() ? 'true' : 'false'));\n            \n            if ($node->isValid()) {\n                $validTypes[] = $subType;\n            }\n        }\n        \n        error_log(\"DEBUG: Found \" . count($validTypes) . \" valid types\");\n        \n        if (count($validTypes) === 0) {\n            throw new CannotResolveTypeFromUnion($shell->value(), $type);\n        }\n        \n        if (count($validTypes) > 1) {\n            error_log(\"DEBUG: Throwing TooManyResolvedTypesFromUnion\");\n            throw new TooManyResolvedTypesFromUnion($shell->value(), $type, $validTypes);\n        }\n        \n        return $validTypes[0];\n    }\n\n    private function tryToBuildClassNode(UnionType $type, Shell $shell, RootNodeBuilder $rootBuilder): ?TreeNode\n    {\n        $classTypes = array_filter(\n            $type->types(),\n            fn (Type $type) => $type instanceof ClassType,\n        );\n\n        if (count($classTypes) === 0) {\n            return null;\n        }\n\n        $objectBuilder = $this->objectBuilder($shell->value(), ...$classTypes);\n\n        return $this->objectNodeBuilder->build($objectBuilder, $shell, $rootBuilder);\n    }\n\n    private function objectBuilder(mixed $value, ClassType ...$types): ObjectBuilder\n    {\n        $builders = [];\n\n        foreach ($types as $type) {\n            $class = $this->classDefinitionRepository->for($type);\n\n            $builders = [...$builders, ...$this->objectBuilderFactory->for($class)];\n        }\n\n        return new FilteredObjectBuilder($value, ...$builders);\n    }\n}\nEOFPHP\n\ncp /tmp/union_debug.php /testbed/src/Mapper/Tree/Builder/UnionNodeBuilder.php\n",
+   "thought": "The code looks correct. Let me add actual error_log statements to the file to debug:",
+   "response": "The code looks correct. Let me add actual error_log statements to the file to debug:",
+   "delay_time": 62.11,
+   "delay_time_orig": 4.27,
+   "prompt_tokens": 33027,
+   "output_tokens": 1533
+  },
+  {
+   "action": "cd /testbed && php test_simple_debug.php 2>&1 | grep -E \"(DEBUG|Building|Valid|Invalid|Success|Failed)\"",
+   "thought": "",
+   "response": "",
+   "delay_time": 14.33,
+   "delay_time_orig": 9.76,
+   "prompt_tokens": 34579,
+   "output_tokens": 84
+  },
+  {
+   "action": "grep -r \"ShapedArrayType\" /testbed/src/Mapper/Tree/Builder --include=\"*.php\" | grep -v \".swp\"",
+   "thought": "No DEBUG output! That means the code isn't being reached at all. This suggests that maybe shaped arrays are being handled somewhere else before they get to the UnionNodeBuilder. Let me check if there's a different node builder in the chain:",
+   "response": "No DEBUG output! That means the code isn't being reached at all. This suggests that maybe shaped arrays are being handled somewhere else before they get to the UnionNodeBuilder. Let me check if there's a different node builder in the chain:",
+   "delay_time": 16.2,
+   "delay_time_orig": 6.03,
+   "prompt_tokens": 34713,
+   "output_tokens": 139
+  },
+  {
+   "action": "grep -r \"UnionNodeBuilder\" /testbed/src/Library --include=\"*.php\" -A 5 -B 5 | head -50",
+   "thought": "Let me check how the node builder chain is set up:",
+   "response": "Let me check how the node builder chain is set up:",
+   "delay_time": 14.89,
+   "delay_time_orig": 9.37,
+   "prompt_tokens": 34972,
+   "output_tokens": 97
+  },
+  {
+   "action": "grep -A 100 \"RootNodeBuilder::class\" /testbed/src/Library/Container.php | head -150",
+   "thought": "Let me see the full builder chain:",
+   "response": "Let me see the full builder chain:",
+   "delay_time": 14.59,
+   "delay_time_orig": 3.39,
+   "prompt_tokens": 35578,
+   "output_tokens": 82
+  },
+  {
+   "action": "cat > /tmp/union_file_debug.php << 'EOFPHP'\n<?php\n\ndeclare(strict_types=1);\n\nnamespace CuyZ\\Valinor\\Mapper\\Tree\\Builder;\n\nuse CuyZ\\Valinor\\Definition\\Repository\\ClassDefinitionRepository;\nuse CuyZ\\Valinor\\Mapper\\Object\\Factory\\ObjectBuilderFactory;\nuse CuyZ\\Valinor\\Mapper\\Object\\FilteredObjectBuilder;\nuse CuyZ\\Valinor\\Mapper\\Object\\ObjectBuilder;\nuse CuyZ\\Valinor\\Mapper\\Tree\\Exception\\CannotResolveTypeFromUnion;\nuse CuyZ\\Valinor\\Mapper\\Tree\\Exception\\TooManyResolvedTypesFromUnion;\nuse CuyZ\\Valinor\\Mapper\\Tree\\Shell;\nuse CuyZ\\Valinor\\Type\\ScalarType;\nuse CuyZ\\Valinor\\Type\\Type;\nuse CuyZ\\Valinor\\Type\\ClassType;\nuse CuyZ\\Valinor\\Type\\Types\\NullType;\nuse CuyZ\\Valinor\\Type\\Types\\UnionType;\n\nuse function count;\n\n/** @internal */\nfinal class UnionNodeBuilder implements NodeBuilder\n{\n    public function __construct(\n        private NodeBuilder $delegate,\n        private ClassDefinitionRepository $classDefinitionRepository,\n        private ObjectBuilderFactory $objectBuilderFactory,\n        private ObjectNodeBuilder $objectNodeBuilder,\n        private bool $enableFlexibleCasting\n    ) {}\n\n    public function build(Shell $shell, RootNodeBuilder $rootBuilder): TreeNode\n    {\n        $type = $shell->type();\n\n        if (! $type instanceof UnionType) {\n            return $this->delegate->build($shell, $rootBuilder);\n        }\n\n        $classNode = $this->tryToBuildClassNode($type, $shell, $rootBuilder);\n\n        if ($classNode instanceof TreeNode) {\n            return $classNode;\n        }\n\n        $narrowedType = $this->narrow($type, $shell, $rootBuilder);\n\n        return $rootBuilder->build($shell->withType($narrowedType));\n    }\n\n    private function narrow(UnionType $type, Shell $shell, RootNodeBuilder $rootBuilder): Type\n    {\n        $subTypes = $type->types();\n\n        if ($shell->value() !== null && count($subTypes) === 2) {\n            if ($subTypes[0] instanceof NullType) {\n                return $subTypes[1];\n            } elseif ($subTypes[1] instanceof NullType) {\n                return $subTypes[0];\n            }\n        }\n\n        // Try scalar types with flexible casting\n        foreach ($subTypes as $subType) {\n            if (! $subType instanceof ScalarType) {\n                continue;\n            }\n\n            if (! $this->enableFlexibleCasting) {\n                continue;\n            }\n\n            if ($subType->canCast($shell->value())) {\n                return $subType;\n            }\n        }\n\n        // For non-scalar types, try to build nodes to see which ones match\n        $validTypes = [];\n        \n        file_put_contents('/tmp/union_test.log', \"DEBUG: Checking \" . count($subTypes) . \" subtypes\\n\", FILE_APPEND);\n        \n        foreach ($subTypes as $subType) {\n            if ($subType instanceof ScalarType) {\n                continue;\n            }\n            \n            if ($subType instanceof ClassType) {\n                continue;\n            }\n            \n            file_put_contents('/tmp/union_test.log', \"DEBUG: Trying type: \" . $subType->toString() . \"\\n\", FILE_APPEND);\n            \n            // Try building a node for this type\n            $node = $rootBuilder->build($shell->withType($subType));\n            \n            file_put_contents('/tmp/union_test.log', \"DEBUG: Node isValid=\" . ($node->isValid() ? 'true' : 'false') . \"\\n\", FILE_APPEND);\n            \n            if ($node->isValid()) {\n                $validTypes[] = $subType;\n            }\n        }\n        \n        file_put_contents('/tmp/union_test.log', \"DEBUG: Found \" . count($validTypes) . \" valid types\\n\", FILE_APPEND);\n        \n        if (count($validTypes) === 0) {\n            throw new CannotResolveTypeFromUnion($shell->value(), $type);\n        }\n        \n        if (count($validTypes) > 1) {\n            file_put_contents('/tmp/union_test.log', \"DEBUG: Throwing TooManyResolvedTypesFromUnion\\n\", FILE_APPEND);\n            throw new TooManyResolvedTypesFromUnion($shell->value(), $type, $validTypes);\n        }\n        \n        return $validTypes[0];\n    }\n\n    private function tryToBuildClassNode(UnionType $type, Shell $shell, RootNodeBuilder $rootBuilder): ?TreeNode\n    {\n        $classTypes = array_filter(\n            $type->types(),\n            fn (Type $type) => $type instanceof ClassType,\n        );\n\n        if (count($classTypes) === 0) {\n            return null;\n        }\n\n        $objectBuilder = $this->objectBuilder($shell->value(), ...$classTypes);\n\n        return $this->objectNodeBuilder->build($objectBuilder, $shell, $rootBuilder);\n    }\n\n    private function objectBuilder(mixed $value, ClassType ...$types): ObjectBuilder\n    {\n        $builders = [];\n\n        foreach ($types as $type) {\n            $class = $this->classDefinitionRepository->for($type);\n\n            $builders = [...$builders, ...$this->objectBuilderFactory->for($class)];\n        }\n\n        return new FilteredObjectBuilder($value, ...$builders);\n    }\n}\nEOFPHP\n\ncp /tmp/union_file_debug.php /testbed/src/Mapper/Tree/Builder/UnionNodeBuilder.php\nrm -f /tmp/union_test.log\n",
+   "thought": "I see! The `UnionNodeBuilder` wraps a `CasterNodeBuilder`, which has specific handlers for different types including `ShapedArrayType`. When the UnionNodeBuilder delegates to its `$delegate` (the CasterNodeBuilder), it will route to the appropriate builder based on the type.\n\nSo when we call `$rootBuilder->build($shell->withType($subType))` in the narrow() method, it goes through the entire chain again, starting with ErrorCatcherNodeBuilder, then StrictNodeBuilder, etc., eventually reaching UnionNodeBuilder again if the type is a union, or CasterNodeBuilder which routes to ShapedArrayNodeBuilder for shaped arrays.\n\nThe issue is that when we build nodes for each subType in the union, we're going through the full builder chain, which means if there's any error handling or early return, it might prevent us from seeing all valid types.\n\nWait, I just realized - maybe the issue is that the code IS being reached, but the error_log output is being suppressed or buffered. Let me try a different approach - write to a file:",
+   "response": "I see! The `UnionNodeBuilder` wraps a `CasterNodeBuilder`, which has specific handlers for different types including `ShapedArrayType`. When the UnionNodeBuilder delegates to its `$delegate` (the CasterNodeBuilder), it will route to the appropriate builder based on the type.\n\nSo when we call `$rootBuilder->build($shell->withType($subType))` in the narrow() method, it goes through the entire chain again, starting with ErrorCatcherNodeBuilder, then StrictNodeBuilder, etc., eventually reaching UnionNodeBuilder again if the type is a union, or CasterNodeBuilder which routes to ShapedArrayNodeBuilder for shaped arrays.\n\nThe issue is that when we build nodes for each subType in the union, we're going through the full builder chain, which means if there's any error handling or early return, it might prevent us from seeing all valid types.\n\nWait, I just realized - maybe the issue is that the code IS being reached, but the error_log output is being suppressed or buffered. Let me try a different approach - write to a file:",
+   "delay_time": 73.05,
+   "delay_time_orig": 3.87,
+   "prompt_tokens": 36951,
+   "output_tokens": 1822
+  },
+  {
+   "action": "cd /testbed && php test_simple_debug.php && cat /tmp/union_test.log 2>/dev/null || echo \"No log file created\"",
+   "thought": "",
+   "response": "",
+   "delay_time": 15.56,
+   "delay_time_orig": 4.07,
+   "prompt_tokens": 38792,
+   "output_tokens": 79
+  },
+  {
+   "action": "cat /testbed/src/Mapper/Tree/Builder/CasterNodeBuilder.php",
+   "thought": "So the code is definitely not being reached! This means that the union type with shaped arrays is being handled somewhere else. Let me check if maybe UnionType itself has special handling in CasterNodeBuilder:",
+   "response": "So the code is definitely not being reached! This means that the union type with shaped arrays is being handled somewhere else. Let me check if maybe UnionType itself has special handling in CasterNodeBuilder:",
+   "delay_time": 16.46,
+   "delay_time_orig": 4.15,
+   "prompt_tokens": 38967,
+   "output_tokens": 104
+  },
+  {
+   "action": "cat > /testbed/test_trace.php << 'EOF'\n<?php\n\nrequire('vendor/autoload.php');\n\nuse CuyZ\\Valinor\\MapperBuilder;\n\n// First test: Map a single shaped array type (not a union)\necho \"Test 1: Single shaped array\\n\";\ntry {\n    $result = (new MapperBuilder())\n        ->allowSuperfluousKeys()\n        ->mapper()\n        ->map('array { foo: string }', ['foo' => 'test', 'bar' => 42]);\n    echo \"SUCCESS\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\";\n}\n\n// Second test: Map a union of shaped arrays\necho \"\\nTest 2: Union of shaped arrays\\n\";\ntry {\n    $result = (new MapperBuilder())\n        ->allowSuperfluousKeys()\n        ->mapper()\n        ->map('array { foo: string } | array { foo: string, bar: int }', ['foo' => 'test', 'bar' => 42]);\n    echo \"SUCCESS\\n\";\n    var_dump($result);\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\";\n}\nEOF\n",
+   "thought": "So CasterNodeBuilder checks if the type is an instance of one of the registered builders. UnionType is not in that list, so it would throw NoCasterForType. But UnionNodeBuilder wraps CasterNodeBuilder, so when we have a union, UnionNodeBuilder.build() is called first.\n\nWait! I think I see the issue now. Let me check the order of the builder chain again. Looking at the Container.php code:\n\n1. CasterNodeBuilder (handles ShapedArrayType, ScalarType, ClassType, etc.)\n2. UnionNodeBuilder wraps CasterNodeBuilder\n3. InterfaceNodeBuilder wraps UnionNodeBuilder\n4. ... more wrappers\n\nSo when we call `$rootBuilder->build($shell)` with a union type:\n1. It goes through all the wrappers until it reaches UnionNodeBuilder\n2. UnionNodeBuilder checks if it's a UnionType - yes\n3. It calls narrow() which should try building nodes for each subType\n\nBut wait, maybe the issue is that when we build individual shaped array types (not in a union), they work fine. But when they're in a union, something different happens.\n\nLet me trace through what happens when we map a union type directly:",
+   "response": "So CasterNodeBuilder checks if the type is an instance of one of the registered builders. UnionType is not in that list, so it would throw NoCasterForType. But UnionNodeBuilder wraps CasterNodeBuilder, so when we have a union, UnionNodeBuilder.build() is called first.\n\nWait! I think I see the issue now. Let me check the order of the builder chain again. Looking at the Container.php code:\n\n1. CasterNodeBuilder (handles ShapedArrayType, ScalarType, ClassType, etc.)\n2. UnionNodeBuilder wraps CasterNodeBuilder\n3. InterfaceNodeBuilder wraps UnionNodeBuilder\n4. ... more wrappers\n\nSo when we call `$rootBuilder->build($shell)` with a union type:\n1. It goes through all the wrappers until it reaches UnionNodeBuilder\n2. UnionNodeBuilder checks if it's a UnionType - yes\n3. It calls narrow() which should try building nodes for each subType\n\nBut wait, maybe the issue is that when we build individual shaped array types (not in a union), they work fine. But when they're in a union, something different happens.\n\nLet me trace through what happens when we map a union type directly:",
+   "delay_time": 34.68,
+   "delay_time_orig": 5.26,
+   "prompt_tokens": 39327,
+   "output_tokens": 647
+  },
+  {
+   "action": "cd /testbed && php test_trace.php 2>&1 && echo \"---LOG---\" && cat /tmp/union_test.log 2>/dev/null || echo \"No log\"",
+   "thought": "",
+   "response": "",
+   "delay_time": 16.3,
+   "delay_time_orig": 7.97,
+   "prompt_tokens": 39993,
+   "output_tokens": 89
+  },
+  {
+   "action": "cat > /tmp/union_build_debug.php << 'EOFPHP'\n<?php\n\ndeclare(strict_types=1);\n\nnamespace CuyZ\\Valinor\\Mapper\\Tree\\Builder;\n\nuse CuyZ\\Valinor\\Definition\\Repository\\ClassDefinitionRepository;\nuse CuyZ\\Valinor\\Mapper\\Object\\Factory\\ObjectBuilderFactory;\nuse CuyZ\\Valinor\\Mapper\\Object\\FilteredObjectBuilder;\nuse CuyZ\\Valinor\\Mapper\\Object\\ObjectBuilder;\nuse CuyZ\\Valinor\\Mapper\\Tree\\Exception\\CannotResolveTypeFromUnion;\nuse CuyZ\\Valinor\\Mapper\\Tree\\Exception\\TooManyResolvedTypesFromUnion;\nuse CuyZ\\Valinor\\Mapper\\Tree\\Shell;\nuse CuyZ\\Valinor\\Type\\ScalarType;\nuse CuyZ\\Valinor\\Type\\Type;\nuse CuyZ\\Valinor\\Type\\ClassType;\nuse CuyZ\\Valinor\\Type\\Types\\NullType;\nuse CuyZ\\Valinor\\Type\\Types\\UnionType;\n\nuse function count;\n\n/** @internal */\nfinal class UnionNodeBuilder implements NodeBuilder\n{\n    public function __construct(\n        private NodeBuilder $delegate,\n        private ClassDefinitionRepository $classDefinitionRepository,\n        private ObjectBuilderFactory $objectBuilderFactory,\n        private ObjectNodeBuilder $objectNodeBuilder,\n        private bool $enableFlexibleCasting\n    ) {}\n\n    public function build(Shell $shell, RootNodeBuilder $rootBuilder): TreeNode\n    {\n        $type = $shell->type();\n        \n        file_put_contents('/tmp/union_test.log', \"UnionNodeBuilder::build called with type: \" . get_class($type) . \"\\n\", FILE_APPEND);\n\n        if (! $type instanceof UnionType) {\n            file_put_contents('/tmp/union_test.log', \"  -> Not a UnionType, delegating\\n\", FILE_APPEND);\n            return $this->delegate->build($shell, $rootBuilder);\n        }\n        \n        file_put_contents('/tmp/union_test.log', \"  -> Is UnionType\\n\", FILE_APPEND);\n\n        $classNode = $this->tryToBuildClassNode($type, $shell, $rootBuilder);\n\n        if ($classNode instanceof TreeNode) {\n            file_put_contents('/tmp/union_test.log', \"  -> Class node built\\n\", FILE_APPEND);\n            return $classNode;\n        }\n        \n        file_put_contents('/tmp/union_test.log', \"  -> No class node, calling narrow\\n\", FILE_APPEND);\n\n        $narrowedType = $this->narrow($type, $shell, $rootBuilder);\n\n        return $rootBuilder->build($shell->withType($narrowedType));\n    }\n\n    private function narrow(UnionType $type, Shell $shell, RootNodeBuilder $rootBuilder): Type\n    {\n        file_put_contents('/tmp/union_test.log', \"  -> narrow() called\\n\", FILE_APPEND);\n        \n        $subTypes = $type->types();\n\n        if ($shell->value() !== null && count($subTypes) === 2) {\n            if ($subTypes[0] instanceof NullType) {\n                return $subTypes[1];\n            } elseif ($subTypes[1] instanceof NullType) {\n                return $subTypes[0];\n            }\n        }\n\n        // Try scalar types with flexible casting\n        foreach ($subTypes as $subType) {\n            if (! $subType instanceof ScalarType) {\n                continue;\n            }\n\n            if (! $this->enableFlexibleCasting) {\n                continue;\n            }\n\n            if ($subType->canCast($shell->value())) {\n                return $subType;\n            }\n        }\n\n        // For non-scalar types, try to build nodes to see which ones match\n        $validTypes = [];\n        \n        file_put_contents('/tmp/union_test.log', \"DEBUG: Checking \" . count($subTypes) . \" subtypes\\n\", FILE_APPEND);\n        \n        foreach ($subTypes as $subType) {\n            if ($subType instanceof ScalarType) {\n                continue;\n            }\n            \n            if ($subType instanceof ClassType) {\n                continue;\n            }\n            \n            file_put_contents('/tmp/union_test.log', \"DEBUG: Trying type: \" . $subType->toString() . \"\\n\", FILE_APPEND);\n            \n            // Try building a node for this type\n            $node = $rootBuilder->build($shell->withType($subType));\n            \n            file_put_contents('/tmp/union_test.log', \"DEBUG: Node isValid=\" . ($node->isValid() ? 'true' : 'false') . \"\\n\", FILE_APPEND);\n            \n            if ($node->isValid()) {\n                $validTypes[] = $subType;\n            }\n        }\n        \n        file_put_contents('/tmp/union_test.log', \"DEBUG: Found \" . count($validTypes) . \" valid types\\n\", FILE_APPEND);\n        \n        if (count($validTypes) === 0) {\n            throw new CannotResolveTypeFromUnion($shell->value(), $type);\n        }\n        \n        if (count($validTypes) > 1) {\n            file_put_contents('/tmp/union_test.log', \"DEBUG: Throwing TooManyResolvedTypesFromUnion\\n\", FILE_APPEND);\n            throw new TooManyResolvedTypesFromUnion($shell->value(), $type, $validTypes);\n        }\n        \n        return $validTypes[0];\n    }\n\n    private function tryToBuildClassNode(UnionType $type, Shell $shell, RootNodeBuilder $rootBuilder): ?TreeNode\n    {\n        $classTypes = array_filter(\n            $type->types(),\n            fn (Type $type) => $type instanceof ClassType,\n        );\n\n        if (count($classTypes) === 0) {\n            return null;\n        }\n\n        $objectBuilder = $this->objectBuilder($shell->value(), ...$classTypes);\n\n        return $this->objectNodeBuilder->build($objectBuilder, $shell, $rootBuilder);\n    }\n\n    private function objectBuilder(mixed $value, ClassType ...$types): ObjectBuilder\n    {\n        $builders = [];\n\n        foreach ($types as $type) {\n            $class = $this->classDefinitionRepository->for($type);\n\n            $builders = [...$builders, ...$this->objectBuilderFactory->for($class)];\n        }\n\n        return new FilteredObjectBuilder($value, ...$builders);\n    }\n}\nEOFPHP\n\ncp /tmp/union_build_debug.php /testbed/src/Mapper/Tree/Builder/UnionNodeBuilder.php\nrm -f /tmp/union_test.log\n",
+   "thought": "Still no log! This confirms that the `narrow()` method is not being called at all for unions of shaped arrays. Let me check if maybe there's early handling somewhere. Let me add a debug statement at the very beginning of the `build()` method:",
+   "response": "Still no log! This confirms that the `narrow()` method is not being called at all for unions of shaped arrays. Let me check if maybe there's early handling somewhere. Let me add a debug statement at the very beginning of the `build()` method:",
+   "delay_time": 74.93,
+   "delay_time_orig": 5.42,
+   "prompt_tokens": 40177,
+   "output_tokens": 1846
+  },
+  {
+   "action": "cd /testbed && php test_trace.php 2>&1 && echo \"---LOG---\" && cat /tmp/union_test.log 2>/dev/null || echo \"No log\"",
+   "thought": "",
+   "response": "",
+   "delay_time": 16.95,
+   "delay_time_orig": 9.59,
+   "prompt_tokens": 42042,
+   "output_tokens": 88
+  },
+  {
+   "action": "grep -r \"UnionType\" /testbed/src/Mapper/Tree/Builder --include=\"*.php\" | grep -v \".swp\"",
+   "thought": "AHA! The UnionNodeBuilder is being called with a ShapedArrayType, not a UnionType! This means the union is being resolved somewhere else before it reaches UnionNodeBuilder. Let me check if there's type resolution happening in the parser or elsewhere.\n\nLet me look for where unions might be getting resolved:",
+   "response": "AHA! The UnionNodeBuilder is being called with a ShapedArrayType, not a UnionType! This means the union is being resolved somewhere else before it reaches UnionNodeBuilder. Let me check if there's type resolution happening in the parser or elsewhere.\n\nLet me look for where unions might be getting resolved:",
+   "delay_time": 19.05,
+   "delay_time_orig": 9.26,
+   "prompt_tokens": 42261,
+   "output_tokens": 149
+  },
+  {
+   "action": "cat /testbed/src/Mapper/Tree/Builder/CasterProxyNodeBuilder.php",
+   "thought": "Let me check the CasterProxyNodeBuilder which wraps UnionNodeBuilder:",
+   "response": "Let me check the CasterProxyNodeBuilder which wraps UnionNodeBuilder:",
+   "delay_time": 16.98,
+   "delay_time_orig": 8.92,
+   "prompt_tokens": 42937,
+   "output_tokens": 80
+  },
+  {
+   "action": "cat /testbed/src/Type/Types/UnionType.php",
+   "thought": "AHA! There's the issue! `CasterProxyNodeBuilder` checks if `$shell->type()->accepts($value)` and if it does, it returns early with a leaf node without delegating to UnionNodeBuilder!\n\nThis is the problem. When we have a union type like `array { foo: string } | array { foo: string, bar: int }`, the `UnionType::accepts()` method is being called. Let me check what that does:",
+   "response": "AHA! There's the issue! `CasterProxyNodeBuilder` checks if `$shell->type()->accepts($value)` and if it does, it returns early with a leaf node without delegating to UnionNodeBuilder!\n\nThis is the problem. When we have a union type like `array { foo: string } | array { foo: string, bar: int }`, the `UnionType::accepts()` method is being called. Let me check what that does:",
+   "delay_time": 19.68,
+   "delay_time_orig": 4.75,
+   "prompt_tokens": 43235,
+   "output_tokens": 158
+  },
+  {
+   "action": "cat > /testbed/src/Mapper/Tree/Builder/CasterProxyNodeBuilder.php << 'EOF'\n<?php\n\ndeclare(strict_types=1);\n\nnamespace CuyZ\\Valinor\\Mapper\\Tree\\Builder;\n\nuse CuyZ\\Valinor\\Mapper\\Tree\\Shell;\nuse CuyZ\\Valinor\\Type\\Types\\UnionType;\n\n/** @internal */\nfinal class CasterProxyNodeBuilder implements NodeBuilder\n{\n    public function __construct(private NodeBuilder $delegate) {}\n\n    public function build(Shell $shell, RootNodeBuilder $rootBuilder): TreeNode\n    {\n        // For union types, we cannot use the proxy optimization because we need\n        // to determine which specific type from the union matches the value.\n        if ($shell->type() instanceof UnionType) {\n            return $this->delegate->build($shell, $rootBuilder);\n        }\n\n        if ($shell->hasValue()) {\n            $value = $shell->value();\n\n            if ($shell->type()->accepts($value)) {\n                return TreeNode::leaf($shell, $value);\n            }\n        }\n\n        return $this->delegate->build($shell, $rootBuilder);\n    }\n}\nEOF\n",
+   "thought": "Perfect! So `UnionType::accepts()` returns `true` if ANY of the subtypes accepts the value. With `allowSuperfluousKeys`, both shaped arrays accept the value, so `UnionType::accepts()` returns `true`.\n\nThen in `CasterProxyNodeBuilder::build()`, it sees that the type accepts the value and returns a leaf node with the raw value, without ever delegating to UnionNodeBuilder to do the actual mapping!\n\nThis is the root cause of the bug. The `CasterProxyNodeBuilder` is short-circuiting the union resolution by checking `accepts()` before building.\n\nNow I need to understand: should we fix this in `CasterProxyNodeBuilder` or in `UnionType::accepts()`?\n\nLooking at the purpose of `CasterProxyNodeBuilder`, it seems to be an optimization to avoid unnecessary work when the value already matches the type. However, for union types, we can't just check if the value is accepted - we need to determine WHICH subtype it matches and map accordingly.\n\nThe fix should be in `CasterProxyNodeBuilder` to skip the optimization for union types:",
+   "response": "Perfect! So `UnionType::accepts()` returns `true` if ANY of the subtypes accepts the value. With `allowSuperfluousKeys`, both shaped arrays accept the value, so `UnionType::accepts()` returns `true`.\n\nThen in `CasterProxyNodeBuilder::build()`, it sees that the type accepts the value and returns a leaf node with the raw value, without ever delegating to UnionNodeBuilder to do the actual mapping!\n\nThis is the root cause of the bug. The `CasterProxyNodeBuilder` is short-circuiting the union resolution by checking `accepts()` before building.\n\nNow I need to understand: should we fix this in `CasterProxyNodeBuilder` or in `UnionType::accepts()`?\n\nLooking at the purpose of `CasterProxyNodeBuilder`, it seems to be an optimization to avoid unnecessary work when the value already matches the type. However, for union types, we can't just check if the value is accepted - we need to determine WHICH subtype it matches and map accordingly.\n\nThe fix should be in `CasterProxyNodeBuilder` to skip the optimization for union types:",
+   "delay_time": 34.64,
+   "delay_time_orig": 7.45,
+   "prompt_tokens": 44120,
+   "output_tokens": 598
+  },
+  {
+   "action": "cat > /testbed/src/Mapper/Tree/Builder/UnionNodeBuilder.php << 'EOF'\n<?php\n\ndeclare(strict_types=1);\n\nnamespace CuyZ\\Valinor\\Mapper\\Tree\\Builder;\n\nuse CuyZ\\Valinor\\Definition\\Repository\\ClassDefinitionRepository;\nuse CuyZ\\Valinor\\Mapper\\Object\\Factory\\ObjectBuilderFactory;\nuse CuyZ\\Valinor\\Mapper\\Object\\FilteredObjectBuilder;\nuse CuyZ\\Valinor\\Mapper\\Object\\ObjectBuilder;\nuse CuyZ\\Valinor\\Mapper\\Tree\\Exception\\CannotResolveTypeFromUnion;\nuse CuyZ\\Valinor\\Mapper\\Tree\\Exception\\TooManyResolvedTypesFromUnion;\nuse CuyZ\\Valinor\\Mapper\\Tree\\Shell;\nuse CuyZ\\Valinor\\Type\\ScalarType;\nuse CuyZ\\Valinor\\Type\\Type;\nuse CuyZ\\Valinor\\Type\\ClassType;\nuse CuyZ\\Valinor\\Type\\Types\\NullType;\nuse CuyZ\\Valinor\\Type\\Types\\UnionType;\n\nuse function count;\n\n/** @internal */\nfinal class UnionNodeBuilder implements NodeBuilder\n{\n    public function __construct(\n        private NodeBuilder $delegate,\n        private ClassDefinitionRepository $classDefinitionRepository,\n        private ObjectBuilderFactory $objectBuilderFactory,\n        private ObjectNodeBuilder $objectNodeBuilder,\n        private bool $enableFlexibleCasting\n    ) {}\n\n    public function build(Shell $shell, RootNodeBuilder $rootBuilder): TreeNode\n    {\n        $type = $shell->type();\n\n        if (! $type instanceof UnionType) {\n            return $this->delegate->build($shell, $rootBuilder);\n        }\n\n        $classNode = $this->tryToBuildClassNode($type, $shell, $rootBuilder);\n\n        if ($classNode instanceof TreeNode) {\n            return $classNode;\n        }\n\n        $narrowedType = $this->narrow($type, $shell, $rootBuilder);\n\n        return $rootBuilder->build($shell->withType($narrowedType));\n    }\n\n    private function narrow(UnionType $type, Shell $shell, RootNodeBuilder $rootBuilder): Type\n    {\n        $subTypes = $type->types();\n\n        if ($shell->value() !== null && count($subTypes) === 2) {\n            if ($subTypes[0] instanceof NullType) {\n                return $subTypes[1];\n            } elseif ($subTypes[1] instanceof NullType) {\n                return $subTypes[0];\n            }\n        }\n\n        // Try scalar types with flexible casting\n        foreach ($subTypes as $subType) {\n            if (! $subType instanceof ScalarType) {\n                continue;\n            }\n\n            if (! $this->enableFlexibleCasting) {\n                continue;\n            }\n\n            if ($subType->canCast($shell->value())) {\n                return $subType;\n            }\n        }\n\n        // For non-scalar types, try to build nodes to see which ones match\n        $validTypes = [];\n        \n        foreach ($subTypes as $subType) {\n            if ($subType instanceof ScalarType) {\n                continue;\n            }\n            \n            if ($subType instanceof ClassType) {\n                continue;\n            }\n            \n            // Try building a node for this type\n            $node = $rootBuilder->build($shell->withType($subType));\n            \n            if ($node->isValid()) {\n                $validTypes[] = $subType;\n            }\n        }\n        \n        if (count($validTypes) === 0) {\n            throw new CannotResolveTypeFromUnion($shell->value(), $type);\n        }\n        \n        if (count($validTypes) > 1) {\n            throw new TooManyResolvedTypesFromUnion($shell->value(), $type, $validTypes);\n        }\n        \n        return $validTypes[0];\n    }\n\n    private function tryToBuildClassNode(UnionType $type, Shell $shell, RootNodeBuilder $rootBuilder): ?TreeNode\n    {\n        $classTypes = array_filter(\n            $type->types(),\n            fn (Type $type) => $type instanceof ClassType,\n        );\n\n        if (count($classTypes) === 0) {\n            return null;\n        }\n\n        $objectBuilder = $this->objectBuilder($shell->value(), ...$classTypes);\n\n        return $this->objectNodeBuilder->build($objectBuilder, $shell, $rootBuilder);\n    }\n\n    private function objectBuilder(mixed $value, ClassType ...$types): ObjectBuilder\n    {\n        $builders = [];\n\n        foreach ($types as $type) {\n            $class = $this->classDefinitionRepository->for($type);\n\n            $builders = [...$builders, ...$this->objectBuilderFactory->for($class)];\n        }\n\n        return new FilteredObjectBuilder($value, ...$builders);\n    }\n}\nEOF\n",
+   "thought": "Now let's restore the original UnionNodeBuilder (without debug statements):",
+   "response": "Now let's restore the original UnionNodeBuilder (without debug statements):",
+   "delay_time": 60.65,
+   "delay_time_orig": 6.86,
+   "prompt_tokens": 44737,
+   "output_tokens": 1372
+  },
+  {
+   "action": "cd /testbed && php reproduce_issue.php",
+   "thought": "Now let's test our fix:",
+   "response": "Now let's test our fix:",
+   "delay_time": 17.51,
+   "delay_time_orig": 3.88,
+   "prompt_tokens": 46128,
+   "output_tokens": 64
+  },
+  {
+   "action": "cat > /testbed/test_scalar_union.php << 'EOF'\n<?php\n\nrequire('vendor/autoload.php');\n\nreadonly final class Foo\n{\n    public function __construct(\n        /** @var string|list<Bar> */\n        public string|array $items,\n    ) {\n    }\n}\n\nreadonly final class Bar\n{\n    public function __construct(\n        public int $id,\n        public string $value,\n    ) {\n    }\n}\n\nuse CuyZ\\Valinor\\MapperBuilder;\nuse CuyZ\\Valinor\\Mapper\\Source\\Source;\n\necho \"Test: Union of scalar and array of classes - string value\\n\";\ntry {\n    $result = (new MapperBuilder())->mapper()->map(Foo::class, Source::array([\n        'items' => 'some value',\n    ]));\n    var_dump($result);\n    echo \"SUCCESS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\\n\";\n}\nEOF\n",
+   "thought": "Good progress! Tests 1-3 and 5 pass now. Test 4 is failing though - the scalar value case. This is because when we have a union of `string|list<Bar>`, and the value is a string, it should match the string type directly. Let me check what's happening:",
+   "response": "Good progress! Tests 1-3 and 5 pass now. Test 4 is failing though - the scalar value case. This is because when we have a union of `string|list<Bar>`, and the value is a string, it should match the string type directly. Let me check what's happening:",
+   "delay_time": 28.98,
+   "delay_time_orig": 5.12,
+   "prompt_tokens": 46648,
+   "output_tokens": 403
+  },
+  {
+   "action": "cd /testbed && php test_scalar_union.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 17.56,
+   "delay_time_orig": 6.73,
+   "prompt_tokens": 47070,
+   "output_tokens": 56
+  },
+  {
+   "action": "cat > /testbed/src/Mapper/Tree/Builder/CasterProxyNodeBuilder.php << 'EOF'\n<?php\n\ndeclare(strict_types=1);\n\nnamespace CuyZ\\Valinor\\Mapper\\Tree\\Builder;\n\nuse CuyZ\\Valinor\\Mapper\\Tree\\Shell;\nuse CuyZ\\Valinor\\Type\\ScalarType;\nuse CuyZ\\Valinor\\Type\\Types\\UnionType;\n\n/** @internal */\nfinal class CasterProxyNodeBuilder implements NodeBuilder\n{\n    public function __construct(private NodeBuilder $delegate) {}\n\n    public function build(Shell $shell, RootNodeBuilder $rootBuilder): TreeNode\n    {\n        if ($shell->hasValue()) {\n            $value = $shell->value();\n            $type = $shell->type();\n\n            // For union types, we can only use the proxy optimization if the value\n            // is a scalar that directly matches one of the union types. Otherwise,\n            // we need to delegate to properly determine which type matches.\n            if ($type instanceof UnionType) {\n                // Check if this is a simple scalar union case\n                $subTypes = $type->types();\n                $scalarMatch = false;\n                \n                foreach ($subTypes as $subType) {\n                    if ($subType instanceof ScalarType && $subType->accepts($value)) {\n                        $scalarMatch = true;\n                        break;\n                    }\n                }\n                \n                // If not a simple scalar match, delegate to UnionNodeBuilder\n                if (! $scalarMatch) {\n                    return $this->delegate->build($shell, $rootBuilder);\n                }\n            }\n\n            if ($type->accepts($value)) {\n                return TreeNode::leaf($shell, $value);\n            }\n        }\n\n        return $this->delegate->build($shell, $rootBuilder);\n    }\n}\nEOF\n",
+   "thought": "The issue is that for a union of `string|list<Bar>`, when the value is a string, it should be accepted directly. But our change to CasterProxyNodeBuilder now prevents this optimization for ALL union types.\n\nWe need a more nuanced approach. The optimization should still work for unions where one type is a scalar and the value is already that scalar. Let me refine the fix:",
+   "response": "The issue is that for a union of `string|list<Bar>`, when the value is a string, it should be accepted directly. But our change to CasterProxyNodeBuilder now prevents this optimization for ALL union types.\n\nWe need a more nuanced approach. The optimization should still work for unions where one type is a scalar and the value is already that scalar. Let me refine the fix:",
+   "delay_time": 35.96,
+   "delay_time_orig": 6.52,
+   "prompt_tokens": 47189,
+   "output_tokens": 607
+  },
+  {
+   "action": "cd /testbed && php reproduce_issue.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 17.8,
+   "delay_time_orig": 4.18,
+   "prompt_tokens": 47815,
+   "output_tokens": 56
+  },
+  {
+   "action": "cd /testbed && vendor/bin/phpunit tests/Integration 2>&1 | tail -30",
+   "thought": "Perfect! All tests pass now. Let's run the full test suite to make sure we didn't break anything:",
+   "response": "Perfect! All tests pass now. Let's run the full test suite to make sure we didn't break anything:",
+   "delay_time": 19.18,
+   "delay_time_orig": 9.59,
+   "prompt_tokens": 48333,
+   "output_tokens": 92
+  },
+  {
+   "action": "cat /testbed/tests/Integration/Mapping/Object/ConstantValuesMappingTest.php",
+   "thought": "We have a test failure. Let me check what this test is about:",
+   "response": "We have a test failure. Let me check what this test is about:",
+   "delay_time": 18.86,
+   "delay_time_orig": 4.08,
+   "prompt_tokens": 48769,
+   "output_tokens": 78
+  },
+  {
+   "action": "find /testbed/tests -name \"BackedIntegerEnum.php\" -exec cat {} \\;",
+   "thought": "The test is about mapping constant values, including enum values. The issue is with `constantEnumValue` which has type `BackedIntegerEnum`. Let me check what that enum looks like:",
+   "response": "The test is about mapping constant values, including enum values. The issue is with `constantEnumValue` which has type `BackedIntegerEnum`. Let me check what that enum looks like:",
+   "delay_time": 20.45,
+   "delay_time_orig": 7.61,
+   "prompt_tokens": 50559,
+   "output_tokens": 108
+  },
+  {
+   "action": "find /testbed/tests -name \"ObjectWithConstants.php\" -exec cat {} \\;",
+   "thought": "So the enum value `BackedIntegerEnum::FOO` is being passed, and it has an integer value of 42. The type is likely a union of the enum cases. Let me check what ObjectWithConstants looks like:",
+   "response": "So the enum value `BackedIntegerEnum::FOO` is being passed, and it has an integer value of 42. The type is likely a union of the enum cases. Let me check what ObjectWithConstants looks like:",
+   "delay_time": 20.85,
+   "delay_time_orig": 8.04,
+   "prompt_tokens": 50759,
+   "output_tokens": 118
+  },
+  {
+   "action": "find /testbed/src/Type -name \"*Enum*\" -type f",
+   "thought": "So the type annotation is `ObjectWithConstants::CONST_WITH_ENUM_VALUE_*` which would expand to a union of `BackedIntegerEnum::FOO | BackedIntegerEnum::BAR`. This is an enum union, not a scalar union.\n\nThe issue is that when we pass `BackedIntegerEnum::FOO` (which is an enum case object), our check in CasterProxyNodeBuilder looks for ScalarType matches, but enum cases are not scalars - they're class instances. So it delegates to UnionNodeBuilder, which then tries to build nodes for each enum case.\n\nLet me trace through what should happen:\n1. Value is `BackedIntegerEnum::FOO` (an enum case object)\n2. Type is `BackedIntegerEnum::FOO | BackedIntegerEnum::BAR` (union of enum cases)\n3. In CasterProxyNodeBuilder, we check if any subType is a ScalarType - none are (they're enum types)\n4. We delegate to UnionNodeBuilder\n5. UnionNodeBuilder should handle this...\n\nBut wait, enum cases might be handled specially. Let me check if there's an EnumType:",
+   "response": "So the type annotation is `ObjectWithConstants::CONST_WITH_ENUM_VALUE_*` which would expand to a union of `BackedIntegerEnum::FOO | BackedIntegerEnum::BAR`. This is an enum union, not a scalar union.\n\nThe issue is that when we pass `BackedIntegerEnum::FOO` (which is an enum case object), our check in CasterProxyNodeBuilder looks for ScalarType matches, but enum cases are not scalars - they're class instances. So it delegates to UnionNodeBuilder, which then tries to build nodes for each enum case.\n\nLet me trace through what should happen:\n1. Value is `BackedIntegerEnum::FOO` (an enum case object)\n2. Type is `BackedIntegerEnum::FOO | BackedIntegerEnum::BAR` (union of enum cases)\n3. In CasterProxyNodeBuilder, we check if any subType is a ScalarType - none are (they're enum types)\n4. We delegate to UnionNodeBuilder\n5. UnionNodeBuilder should handle this...\n\nBut wait, enum cases might be handled specially. Let me check if there's an EnumType:",
+   "delay_time": 27.35,
+   "delay_time_orig": 7.24,
+   "prompt_tokens": 51558,
+   "output_tokens": 305
+  },
+  {
+   "action": "cat /testbed/src/Type/Types/EnumType.php | head -80",
+   "thought": "",
+   "response": "",
+   "delay_time": 19.55,
+   "delay_time_orig": 8.9,
+   "prompt_tokens": 51965,
+   "output_tokens": 67
+  },
+  {
+   "action": "cat > /testbed/test_enum.php << 'EOF'\n<?php\n\nrequire('vendor/autoload.php');\n\nuse CuyZ\\Valinor\\MapperBuilder;\nuse CuyZ\\Valinor\\Tests\\Fixture\\Enum\\BackedIntegerEnum;\n\nclass TestClass {\n    /** @var BackedIntegerEnum */\n    public $enumValue;\n}\n\necho \"Test 1: Map enum value directly\\n\";\ntry {\n    $result = (new MapperBuilder())->mapper()->map(TestClass::class, [\n        'enumValue' => BackedIntegerEnum::FOO,\n    ]);\n    var_dump($result->enumValue);\n    echo \"SUCCESS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\\n\";\n}\n\necho \"Test 2: Map enum from integer value\\n\";\ntry {\n    $result = (new MapperBuilder())->mapper()->map(TestClass::class, [\n        'enumValue' => 42,\n    ]);\n    var_dump($result->enumValue);\n    echo \"SUCCESS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\\n\";\n}\nEOF\n",
+   "thought": "So `EnumType` implements `ClassType`. This means enum types are treated as class types in our UnionNodeBuilder. Let me check what happens when we have a union of enum cases:\n\nThe issue is that when we have `BackedIntegerEnum::FOO | BackedIntegerEnum::BAR`, these are both EnumType instances which implement ClassType. So in UnionNodeBuilder, they should go through `tryToBuildClassNode()`.\n\nLet me trace through the logic more carefully. When the value is already an enum case object (`BackedIntegerEnum::FOO`), and the type is a union of enum cases, the CasterProxyNodeBuilder should accept it directly if the union accepts it. But our change prevents this for non-scalar unions.\n\nActually, looking at the code again, I think the issue is different. The value being passed is `BackedIntegerEnum::FOO` which is already an enum case object. The type is likely `EnumType` (not a union). Let me verify by running a simpler test:",
+   "response": "So `EnumType` implements `ClassType`. This means enum types are treated as class types in our UnionNodeBuilder. Let me check what happens when we have a union of enum cases:\n\nThe issue is that when we have `BackedIntegerEnum::FOO | BackedIntegerEnum::BAR`, these are both EnumType instances which implement ClassType. So in UnionNodeBuilder, they should go through `tryToBuildClassNode()`.\n\nLet me trace through the logic more carefully. When the value is already an enum case object (`BackedIntegerEnum::FOO`), and the type is a union of enum cases, the CasterProxyNodeBuilder should accept it directly if the union accepts it. But our change prevents this for non-scalar unions.\n\nActually, looking at the code again, I think the issue is different. The value being passed is `BackedIntegerEnum::FOO` which is already an enum case object. The type is likely `EnumType` (not a union). Let me verify by running a simpler test:",
+   "delay_time": 37.94,
+   "delay_time_orig": 6.95,
+   "prompt_tokens": 52722,
+   "output_tokens": 611
+  },
+  {
+   "action": "cd /testbed && php test_enum.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 19.72,
+   "delay_time_orig": 8.78,
+   "prompt_tokens": 53352,
+   "output_tokens": 58
+  },
+  {
+   "action": "cat > /testbed/test_enum_union.php << 'EOF'\n<?php\n\nrequire('vendor/autoload.php');\n\nuse CuyZ\\Valinor\\MapperBuilder;\nuse CuyZ\\Valinor\\Tests\\Fixture\\Enum\\BackedIntegerEnum;\n\nclass TestClass2 {\n    /** @var BackedIntegerEnum::FOO|BackedIntegerEnum::BAR */\n    public $enumValue;\n}\n\necho \"Test: Map enum value to union of enum cases\\n\";\ntry {\n    $result = (new MapperBuilder())->mapper()->map(TestClass2::class, [\n        'enumValue' => BackedIntegerEnum::FOO,\n    ]);\n    var_dump($result->enumValue);\n    echo \"SUCCESS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"FAILED: \" . $e->getMessage() . \"\\n\\n\";\n}\nEOF\n",
+   "thought": "Those work fine. Let me test with a union of enum cases:",
+   "response": "Those work fine. Let me test with a union of enum cases:",
+   "delay_time": 27.9,
+   "delay_time_orig": 3.2,
+   "prompt_tokens": 53503,
+   "output_tokens": 302
+  },
+  {
+   "action": "cd /testbed && php test_enum_union.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 19.77,
+   "delay_time_orig": 3.32,
+   "prompt_tokens": 53824,
+   "output_tokens": 55
+  },
+  {
+   "action": "cat > /testbed/src/Mapper/Tree/Builder/CasterProxyNodeBuilder.php << 'EOF'\n<?php\n\ndeclare(strict_types=1);\n\nnamespace CuyZ\\Valinor\\Mapper\\Tree\\Builder;\n\nuse CuyZ\\Valinor\\Mapper\\Tree\\Shell;\nuse CuyZ\\Valinor\\Type\\ScalarType;\nuse CuyZ\\Valinor\\Type\\ClassType;\nuse CuyZ\\Valinor\\Type\\Types\\UnionType;\n\n/** @internal */\nfinal class CasterProxyNodeBuilder implements NodeBuilder\n{\n    public function __construct(private NodeBuilder $delegate) {}\n\n    public function build(Shell $shell, RootNodeBuilder $rootBuilder): TreeNode\n    {\n        if ($shell->hasValue()) {\n            $value = $shell->value();\n            $type = $shell->type();\n\n            // For union types, we can only use the proxy optimization in specific cases:\n            // 1. When the value is a scalar that directly matches one of the union types\n            // 2. When the value is an object and all union types are class types (e.g., enum unions)\n            // Otherwise, we need to delegate to properly determine which type matches.\n            if ($type instanceof UnionType) {\n                $subTypes = $type->types();\n                \n                // Check if this is a simple scalar match\n                $scalarMatch = false;\n                foreach ($subTypes as $subType) {\n                    if ($subType instanceof ScalarType && $subType->accepts($value)) {\n                        $scalarMatch = true;\n                        break;\n                    }\n                }\n                \n                if ($scalarMatch) {\n                    // Scalar match found, can use proxy optimization\n                } elseif (is_object($value)) {\n                    // For objects, check if all union members are class types\n                    $allClassTypes = true;\n                    foreach ($subTypes as $subType) {\n                        if (! $subType instanceof ClassType) {\n                            $allClassTypes = false;\n                            break;\n                        }\n                    }\n                    \n                    if (! $allClassTypes) {\n                        // Not all types are class types, need to delegate\n                        return $this->delegate->build($shell, $rootBuilder);\n                    }\n                    // All types are class types and value is an object, can use proxy\n                } else {\n                    // Non-object, non-scalar match, need to delegate\n                    return $this->delegate->build($shell, $rootBuilder);\n                }\n            }\n\n            if ($type->accepts($value)) {\n                return TreeNode::leaf($shell, $value);\n            }\n        }\n\n        return $this->delegate->build($shell, $rootBuilder);\n    }\n}\nEOF\n",
+   "thought": "Perfect! I've reproduced the issue. When we have a union of enum cases and pass an enum case object, it fails with \"Invalid value 42\" (the integer backing value).\n\nThe problem is that our CasterProxyNodeBuilder change is preventing the optimization for enum unions. When the value is already an enum case object and the type is a union of enum cases, we should accept it directly if the union accepts it.\n\nLet me refine the logic to also allow class types (including enums) when the value is already an instance:",
+   "response": "Perfect! I've reproduced the issue. When we have a union of enum cases and pass an enum case object, it fails with \"Invalid value 42\" (the integer backing value).\n\nThe problem is that our CasterProxyNodeBuilder change is preventing the optimization for enum unions. When the value is already an enum case object and the type is a union of enum cases, we should accept it directly if the union accepts it.\n\nLet me refine the logic to also allow class types (including enums) when the value is already an instance:",
+   "delay_time": 46.31,
+   "delay_time_orig": 7.49,
+   "prompt_tokens": 53935,
+   "output_tokens": 850
+  },
+  {
+   "action": "cd /testbed && php test_enum_union.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 20.17,
+   "delay_time_orig": 7.04,
+   "prompt_tokens": 54804,
+   "output_tokens": 57
+  },
+  {
+   "action": "cd /testbed && php reproduce_issue.php",
+   "thought": "Great! Now let's test all our original test cases:",
+   "response": "Great! Now let's test all our original test cases:",
+   "delay_time": 20.51,
+   "delay_time_orig": 7.56,
+   "prompt_tokens": 54919,
+   "output_tokens": 66
+  },
+  {
+   "action": "cd /testbed && vendor/bin/phpunit tests/Integration 2>&1 | tail -30",
+   "thought": "Perfect! Now let's run the full test suite:",
+   "response": "Perfect! Now let's run the full test suite:",
+   "delay_time": 21.02,
+   "delay_time_orig": 8.37,
+   "prompt_tokens": 55447,
+   "output_tokens": 76
+  },
+  {
+   "action": "cd /testbed && vendor/bin/phpunit tests/Unit 2>&1 | tail -30",
+   "thought": "Excellent! All tests pass. Let's also run the unit tests:",
+   "response": "Excellent! All tests pass. Let's also run the unit tests:",
+   "delay_time": 21.27,
+   "delay_time_orig": 5.92,
+   "prompt_tokens": 55715,
+   "output_tokens": 81
+  },
+  {
+   "action": "cd /testbed && php test_edge_cases.php",
+   "thought": "Perfect! All tests pass. Now let's test the edge cases we created earlier:",
+   "response": "Perfect! All tests pass. Now let's test the edge cases we created earlier:",
+   "delay_time": 21.11,
+   "delay_time_orig": 7.47,
+   "prompt_tokens": 56121,
+   "output_tokens": 72
+  },
+  {
+   "action": "rm -f /testbed/test_*.php /testbed/reproduce_issue.php /tmp/union_*.php /tmp/union_test.log",
+   "thought": "Excellent! All edge cases work correctly, including the ambiguous match case (Test 2) which now properly throws a `TooManyResolvedTypesFromUnion` error.\n\nLet's clean up the test files and create a final comprehensive test to verify everything works:",
+   "response": "Excellent! All edge cases work correctly, including the ambiguous match case (Test 2) which now properly throws a `TooManyResolvedTypesFromUnion` error.\n\nLet's clean up the test files and create a final comprehensive test to verify everything works:",
+   "delay_time": 23.09,
+   "delay_time_orig": 6.49,
+   "prompt_tokens": 56656,
+   "output_tokens": 126
+  },
+  {
+   "action": "cat > /testbed/final_verification.php << 'EOF'\n<?php\n\nuse CuyZ\\Valinor\\Mapper\\Source\\Source;\nuse CuyZ\\Valinor\\MapperBuilder;\n\nrequire('vendor/autoload.php');\n\n$allPassed = true;\n\n// Issue 1: allowSuperfluousKeys and union do not work together\necho \"=== Issue 1: allowSuperfluousKeys and union ===\\n\\n\";\n\necho \"Test 1.1: Union with allowSuperfluousKeys - no additional keys\\n\";\ntry {\n    $payload = (new MapperBuilder())\n        ->allowSuperfluousKeys()\n        ->mapper()\n        ->map(\n            'array { status: 200, foo: array { bar: string } } | array { status: 400, error: string }',\n            Source::json('{\"status\": 200, \"foo\": {\"bar\": \"xxx\"}}')\n        );\n    echo \"✓ PASS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"✗ FAIL: \" . $e->getMessage() . \"\\n\\n\";\n    $allPassed = false;\n}\n\necho \"Test 1.2: Union with allowSuperfluousKeys - with additional key in nested array\\n\";\ntry {\n    $payload = (new MapperBuilder())\n        ->allowSuperfluousKeys()\n        ->mapper()\n        ->map(\n            'array { status: 200, foo: array { bar: string } } | array { status: 400, error: string }',\n            Source::json('{\"status\": 200, \"foo\": {\"bar\": \"xxx\", \"yyy\": \"zzz\"}}')\n        );\n    echo \"✓ PASS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"✗ FAIL: \" . $e->getMessage() . \"\\n\\n\";\n    $allPassed = false;\n}\n\necho \"Test 1.3: Non-union with allowSuperfluousKeys - with additional key\\n\";\ntry {\n    $payload = (new MapperBuilder())\n        ->allowSuperfluousKeys()\n        ->mapper()\n        ->map(\n            'array { status: 200, foo: array { bar: string } }',\n            Source::json('{\"status\": 200, \"foo\": {\"bar\": \"xxx\", \"yyy\": \"zzz\"}}')\n        );\n    echo \"✓ PASS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"✗ FAIL: \" . $e->getMessage() . \"\\n\\n\";\n    $allPassed = false;\n}\n\n// Issue 2: Union of scalar and array of classes does not work\necho \"=== Issue 2: Union of scalar and array of classes ===\\n\\n\";\n\nreadonly final class Foo\n{\n    public function __construct(\n        /** @var string|list<Bar> */\n        public string|array $items,\n    ) {\n    }\n}\n\nreadonly final class Bar\n{\n    public function __construct(\n        public int $id,\n        public string $value,\n    ) {\n    }\n}\n\necho \"Test 2.1: Union of scalar and array of classes - string value\\n\";\ntry {\n    $result = (new MapperBuilder())->mapper()->map(Foo::class, Source::array([\n        'items' => 'some value',\n    ]));\n    echo \"✓ PASS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"✗ FAIL: \" . $e->getMessage() . \"\\n\\n\";\n    $allPassed = false;\n}\n\necho \"Test 2.2: Union of scalar and array of classes - array value\\n\";\ntry {\n    $result = (new MapperBuilder())->mapper()->map(Foo::class, Source::array([\n        'items' => [\n            [\n                'id' => 1,\n                'value' => 'baz',\n            ],\n        ],\n    ]));\n    echo \"✓ PASS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"✗ FAIL: \" . $e->getMessage() . \"\\n\\n\";\n    $allPassed = false;\n}\n\n// Additional test: Enum unions should still work\necho \"=== Additional: Enum unions ===\\n\\n\";\n\nenum BackedIntegerEnum: int\n{\n    case FOO = 42;\n    case BAR = 404;\n}\n\nclass TestEnumClass {\n    /** @var BackedIntegerEnum::FOO|BackedIntegerEnum::BAR */\n    public $enumValue;\n}\n\necho \"Test 3.1: Union of enum cases - passing enum object\\n\";\ntry {\n    $result = (new MapperBuilder())->mapper()->map(TestEnumClass::class, [\n        'enumValue' => BackedIntegerEnum::FOO,\n    ]);\n    echo \"✓ PASS\\n\\n\";\n} catch (Throwable $e) {\n    echo \"✗ FAIL: \" . $e->getMessage() . \"\\n\\n\";\n    $allPassed = false;\n}\n\necho \"=== Summary ===\\n\";\nif ($allPassed) {\n    echo \"✓ All tests passed!\\n\";\n    exit(0);\n} else {\n    echo \"✗ Some tests failed\\n\";\n    exit(1);\n}\nEOF\n",
+   "thought": "Now let's create a final verification script that covers all the scenarios from the PR description:",
+   "response": "Now let's create a final verification script that covers all the scenarios from the PR description:",
+   "delay_time": 71.1,
+   "delay_time_orig": 7.39,
+   "prompt_tokens": 56801,
+   "output_tokens": 1565
+  },
+  {
+   "action": "cd /testbed && php final_verification.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 21.26,
+   "delay_time_orig": 5.03,
+   "prompt_tokens": 58385,
+   "output_tokens": 54
+  },
+  {
+   "action": "cd /testbed && git diff src/Mapper/Tree/Builder/CasterProxyNodeBuilder.php src/Mapper/Tree/Builder/UnionNodeBuilder.php src/Mapper/Tree/Exception/TooManyResolvedTypesFromUnion.php > patch.txt",
+   "thought": "Perfect! All tests pass. Now let's create the patch file with our changes:",
+   "response": "Perfect! All tests pass. Now let's create the patch file with our changes:",
+   "delay_time": 23.29,
+   "delay_time_orig": 9.7,
+   "prompt_tokens": 58657,
+   "output_tokens": 112
+  },
+  {
+   "action": "cat /testbed/patch.txt",
+   "thought": "",
+   "response": "",
+   "delay_time": 21.46,
+   "delay_time_orig": 6.38,
+   "prompt_tokens": 58788,
+   "output_tokens": 56
+  },
+  {
+   "action": "cat /testbed/patch.txt | grep \"^diff --git\" | wc -l",
+   "thought": "",
+   "response": "",
+   "delay_time": 22.5,
+   "delay_time_orig": 8.63,
+   "prompt_tokens": 60599,
+   "output_tokens": 69
+  },
+  {
+   "action": "ls -la /testbed/src/Mapper/Tree/Exception/TooManyResolvedTypesFromUnion.php",
+   "thought": "Wait, we're missing the new exception file. Let me check if it was included:",
+   "response": "Wait, we're missing the new exception file. Let me check if it was included:",
+   "delay_time": 23.13,
+   "delay_time_orig": 7.79,
+   "prompt_tokens": 60690,
+   "output_tokens": 87
+  },
+  {
+   "action": "cd /testbed && git status src/Mapper/Tree/Exception/TooManyResolvedTypesFromUnion.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 22.58,
+   "delay_time_orig": 5.08,
+   "prompt_tokens": 60836,
+   "output_tokens": 69
+  },
+  {
+   "action": "cd /testbed && git add src/Mapper/Tree/Exception/TooManyResolvedTypesFromUnion.php && git diff --cached src/Mapper/Tree/Exception/TooManyResolvedTypesFromUnion.php >> patch.txt",
+   "thought": "The file is new (untracked), so we need to add it separately:",
+   "response": "The file is new (untracked), so we need to add it separately:",
+   "delay_time": 23.87,
+   "delay_time_orig": 3.51,
+   "prompt_tokens": 61000,
+   "output_tokens": 106
+  },
+  {
+   "action": "cd /testbed && git reset HEAD src/Mapper/Tree/Exception/TooManyResolvedTypesFromUnion.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 22.71,
+   "delay_time_orig": 3.42,
+   "prompt_tokens": 61125,
+   "output_tokens": 70
+  },
+  {
+   "action": "cat /testbed/patch.txt | tail -50",
+   "thought": "",
+   "response": "",
+   "delay_time": 22.35,
+   "delay_time_orig": 6.08,
+   "prompt_tokens": 61256,
+   "output_tokens": 58
+  },
+  {
+   "action": "cat /testbed/patch.txt | grep \"^diff --git\" ",
+   "thought": "Good! Now let's verify the patch contains all three files:",
+   "response": "Good! Now let's verify the patch contains all three files:",
+   "delay_time": 23.21,
+   "delay_time_orig": 6.39,
+   "prompt_tokens": 61826,
+   "output_tokens": 78
+  },
+  {
+   "action": "wc -l /testbed/patch.txt",
+   "thought": "Perfect! Now let's verify the patch one more time and then submit:",
+   "response": "Perfect! Now let's verify the patch one more time and then submit:",
+   "delay_time": 23.01,
+   "delay_time_orig": 4.43,
+   "prompt_tokens": 62024,
+   "output_tokens": 70
+  },
+  {
+   "action": "cd /testbed && php final_verification.php",
+   "thought": "Let's run the final verification one more time to ensure everything works:",
+   "response": "Let's run the final verification one more time to ensure everything works:",
+   "delay_time": 23.11,
+   "delay_time_orig": 7.25,
+   "prompt_tokens": 62122,
+   "output_tokens": 72
+  },
+  {
+   "action": "cd /testbed && vendor/bin/phpunit tests/ 2>&1 | tail -40",
+   "thought": "Excellent! Let's run the full test suite one final time:",
+   "response": "Excellent! Let's run the full test suite one final time:",
+   "delay_time": 23.47,
+   "delay_time_orig": 5.19,
+   "prompt_tokens": 62412,
+   "output_tokens": 80
+  },
+  {
+   "action": "rm -f /testbed/final_verification.php /testbed/patch.txt && ls /testbed/*.php 2>/dev/null || echo \"No PHP files in testbed root\"",
+   "thought": "Perfect! All tests pass. Let me clean up the test files:",
+   "response": "Perfect! All tests pass. Let me clean up the test files:",
+   "delay_time": 24.38,
+   "delay_time_orig": 8.03,
+   "prompt_tokens": 63025,
+   "output_tokens": 101
+  },
+  {
+   "action": "cd /testbed && git diff src/Mapper/Tree/Builder/CasterProxyNodeBuilder.php src/Mapper/Tree/Builder/UnionNodeBuilder.php > patch.txt",
+   "thought": "Good, we cleaned up our test files. Now let's create the final patch:",
+   "response": "Good, we cleaned up our test files. Now let's create the final patch:",
+   "delay_time": 24.32,
+   "delay_time_orig": 8.14,
+   "prompt_tokens": 63153,
+   "output_tokens": 98
+  },
+  {
+   "action": "cd /testbed && git add src/Mapper/Tree/Exception/TooManyResolvedTypesFromUnion.php && git diff --cached >> patch.txt",
+   "thought": "",
+   "response": "",
+   "delay_time": 23.62,
+   "delay_time_orig": 9.03,
+   "prompt_tokens": 63270,
+   "output_tokens": 76
+  },
+  {
+   "action": "cd /testbed && git reset HEAD src/Mapper/Tree/Exception/TooManyResolvedTypesFromUnion.php",
+   "thought": "",
+   "response": "",
+   "delay_time": 23.49,
+   "delay_time_orig": 9.83,
+   "prompt_tokens": 63365,
+   "output_tokens": 71
+  },
+  {
+   "action": "head -20 /testbed/patch.txt && echo \"...\" && tail -20 /testbed/patch.txt",
+   "thought": "Now let's verify the patch:",
+   "response": "Now let's verify the patch:",
+   "delay_time": 24.0,
+   "delay_time_orig": 3.92,
+   "prompt_tokens": 63497,
+   "output_tokens": 85
+  },
+  {
+   "action": "cat /testbed/patch.txt | grep \"^diff --git\" | wc -l",
+   "thought": "",
+   "response": "",
+   "delay_time": 23.71,
+   "delay_time_orig": 5.59,
+   "prompt_tokens": 64119,
+   "output_tokens": 70
+  },
+  {
+   "action": "submit",
+   "thought": "Perfect! The patch contains all 3 files. Now let's submit:",
+   "response": "Perfect! The patch contains all 3 files. Now let's submit:",
+   "delay_time": 23.8,
+   "delay_time_orig": 6.93,
+   "prompt_tokens": 64211,
+   "output_tokens": 72
+  }
+ ],
+ "history": [],
+ "info": {
+  "instance_id": "cuyz__valinor-493",
+  "source": "nvidia/Open-SWE-Traces minisweagent/swe-rebench-v2",
+  "trajectory_id": "83635e55-5733-4866-80d7-305087e181f3",
+  "resolved": -1
+ },
+ "replay_config": {},
+ "delay_model": {
+  "formula": "prompt_tokens/prefill + output_tokens/decode",
+  "prefill_tps": 3000.0,
+  "decode_tps": 30.0,
+  "tokenizer": "cl100k_base",
+  "token_source": "nvidia/Open-SWE-Traces minisweagent/swe-rebench-v2",
+  "retimed_at": "2026-09-29 12:31:46"
+ }
+}

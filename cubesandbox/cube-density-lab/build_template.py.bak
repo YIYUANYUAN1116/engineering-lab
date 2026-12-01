@@ -1,0 +1,424 @@
+#!/usr/bin/env python3
+# swerebench verified-135 -> AgentEnv template build (multi-stage, data-driven)
+# Read manifest.csv, filter by language + wall time, derive image/template name, run stages:
+#     docker pull -> docker tag(+arch check) -> docker push -> aenv pull
+# Generate trajectory-template json, same format as inst463-trajectory-templates.json. No hardcoded image list.
+#
+# Usage:
+#   python3 build_swb_templates.py --list                                # only filter and write json
+#   python3 build_swb_templates.py --list --json-out inst463-trajectory-templates.json
+#   python3 build_swb_templates.py --dry-run                             # print commands, no execution
+#   python3 build_swb_templates.py                                       # run all four stages
+#   python3 build_swb_templates.py --langs go,ts,java --max-wall 2100 --jobs 3
+#   python3 build_swb_templates.py --phase pull,tag                      # only run selected phases
+#   python3 build_swb_templates.py --jobs 1 --verbose                    # stream docker pull/push progress
+#   python3 build_swb_templates.py --selftest                            # self test
+#   python3 build_swb_templates.py --show-size                           # show image sizes (merged remote & local)
+#   python3 build_swb_templates.py --force                               # force pull, tag, push to sync latest images
+#   python3 build_swb_templates.py --cleanup                             # delete local registry images for filtered cases
+#   python3 build_swb_templates.py --all                                 # FULL BUILD: process ALL cases, ignore langs/max-wall filters
+import argparse, csv, json, os, re, subprocess, sys, platform
+from concurrent.futures import ThreadPoolExecutor, as_completed
+# Windows console default GBK, force utf8 output
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+HERE = os.path.dirname(os.path.abspath(__file__))
+MANIFEST_DEFAULT = os.path.join(HERE, "swerebench-offline-replays-master",
+                                "verified-135", "manifest.csv")
+REG_DEFAULT = "127.0.0.1:5000/swerebench"
+LANGS_DEFAULT = "go,ts,java"
+MAX_WALL_DEFAULT = 2100.0
+# Auto-detect architecture by default
+ARCH_DEFAULT = None 
+AENV_TIMEOUT = 1800
+JSON_OUT_DEFAULT = os.path.join(HERE, "trajectory-templates.json")
+# arch -> (docker --platform value, image inspect expected "Arch Os")
+ARCH_MAP = {"arm64": ("linux/arm64", "arm64 linux"),
+            "x86":   ("linux/amd64", "amd64 linux")}
+PHASES = ["pull", "tag", "push", "aenv"]
+def detect_arch():
+    """Auto-detect current machine architecture."""
+    machine = platform.machine().lower()
+    if machine in ('x86_64', 'amd64', 'x64', 'i386', 'i686'):
+        return 'x86'
+    elif machine in ('aarch64', 'arm64', 'arm'):
+        return 'arm64'
+    else:
+        # Fallback to x86 if unknown, but warn user
+        return 'x86'
+def tpl_name(task, num):
+    """template name: swb-<task>-<num>, replace non [A-Za-z0-9_-] to -, validator.js dot will cause 400"""
+    return re.sub(r"[^A-Za-z0-9_-]", "-", f"swb-{task}-{num}")
+def parse_row(row, arch):
+    col = "image_arm64" if arch == "arm64" else "image_x86"
+    remote = row[col].strip()
+    path, tag = remote.rsplit(":", 1)
+    slug = path.split("/")[-1]
+    prefix = f"swerebench-{arch}-"
+    task = slug[len(prefix):] if slug.startswith(prefix) else slug
+    num = tag.split("-")[0]
+    return {
+        "instance_id": row["instance_id"],
+        "replay_file": row["replay_file"],
+        "language": row["language"],
+        "wall": float(row["wall_sec_arm" if arch == "arm64" else "wall_sec_x86"]),
+        "remote": remote, "task": task, "tag": tag, "num": num,
+        "tpl": tpl_name(task, num),
+    }
+def load_cases(manifest, langs, max_wall, arch, reg, process_all=False):
+    cases = []
+    with open(manifest, encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            if not process_all and row["language"] not in langs:
+                continue
+            try:
+                w = float(row["wall_sec_arm" if arch == "arm64" else "wall_sec_x86"])
+            except (ValueError, KeyError):
+                continue
+            if not process_all and w >= max_wall:
+                continue
+            c = parse_row(row, arch)
+            c["local_ref"] = f"{reg}/{c['task']}:{c['tag']}"
+            cases.append(c)
+    return sorted(cases, key=lambda c: c["instance_id"])
+# ---- command runner ----
+def run(cmd, dry, label, verbose=False):
+    if dry:
+        print(f"  $ {' '.join(cmd)}", file=sys.stderr)
+        return 0
+    if verbose:
+        r = subprocess.run(cmd)
+    else:
+        r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return r.returncode
+def image_exists(ref):
+    return subprocess.run(["docker", "image", "inspect", ref],
+                          stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL).returncode == 0
+def get_image_size(ref, dry=False):
+    """Get image size in bytes. Returns None if image doesn't exist or error occurs."""
+    if dry:
+        return None
+    try:
+        r = subprocess.run(["docker", "image", "inspect", "--format", "{{.Size}}", ref],
+                           capture_output=True, text=True, timeout=10)
+        if r.returncode == 0 and r.stdout.strip():
+            return int(r.stdout.strip())
+    except (subprocess.TimeoutExpired, ValueError):
+        pass
+    return None
+def format_size(size_bytes):
+    """Format size in bytes to human readable format."""
+    if size_bytes is None:
+        return "N/A"
+    for unit in ['B', 'KB', 'MB', 'GB', 'TB']:
+        if size_bytes < 1024.0:
+            return f"{size_bytes:.1f}{unit}"
+        size_bytes /= 1024.0
+    return f"{size_bytes:.1f}TB"
+def arch_ok(remote, arch):
+    expect = ARCH_MAP[arch][1]
+    r = subprocess.run(["docker", "image", "inspect", "--format",
+                        "{{.Architecture}} {{.Os}}", remote],
+                       capture_output=True, text=True)
+    return r.returncode == 0 and r.stdout.strip() == expect
+def aenv_existing_templates():
+    """call aenv template list once to get existing template set"""
+    try:
+        r = subprocess.run(["aenv", "template", "list"],
+                           capture_output=True, text=True)
+    except FileNotFoundError:
+        return set()
+    if r.returncode != 0:
+        return set()
+    return set(re.findall(r"swb-\S+", r.stdout))
+# ---- per-case phase functions; return 0=ok / 2=skip /1=fail ----
+def do_pull(c, dry, arch, verbose=False, force=False):
+    if not dry and not force and image_exists(c["remote"]):
+        return 2
+    plat = ARCH_MAP[arch][0]
+    return 0 if run(["docker", "pull", "--platform", plat, c["remote"]],
+                    dry, "pull", verbose) == 0 else 1
+def do_tag(c, dry, arch, verbose=False, force=False):
+    if not force and c["local_pre"]:
+        return 2
+    if not dry and not arch_ok(c["remote"], arch):
+        print(f"  arch mismatch {c['instance_id']}", file=sys.stderr)
+        return 1
+    return 0 if run(["docker", "tag", c["remote"], c["local_ref"]],
+                    dry, "tag", verbose) == 0 else 1
+def do_push(c, dry, arch, verbose=False, force=False):
+    if not force and c["local_pre"]:
+        return 2
+    return 0 if run(["docker", "push", c["local_ref"]],
+                    dry, "push", verbose) == 0 else 1
+def do_aenv(c, dry, arch, existing, verbose=False):
+    if c["tpl"] in existing:
+        return 2
+    return 0 if run(["aenv", "pull", c["local_ref"], "--name", c["tpl"],
+                     "--timeout", str(AENV_TIMEOUT)], dry, "aenv", verbose) == 0 else 1
+class Progress:
+    """cross-phase overall progress. A case is 'done' when it exits the
+    pipeline (fails in a phase) or completes the last phase."""
+    def __init__(self, total, verbose=False):
+        self.total = total
+        self.done = 0
+        self.verbose = verbose
+        self._lock = __import__("threading").Lock()
+    def _render(self):
+        msg = f"[overall {self.done}/{self.total}]"
+        if not self.verbose:
+            sys.stderr.write("\r" + msg)
+        else:
+            sys.stderr.write(msg + "\n")
+        sys.stderr.flush()
+    def print_line(self, msg):
+        """Thread-safe printing that preserves the progress bar at the bottom."""
+        with self._lock:
+            if not self.verbose:
+                sys.stderr.write("\r")
+            sys.stderr.write(msg + "\n")
+            if not self.verbose:
+                self._render()
+            sys.stderr.flush()
+    def done_one(self):
+        with self._lock:
+            self.done += 1
+            self._render()
+    def finish(self):
+        with self._lock:
+            if not self.verbose:
+                sys.stderr.write("\n")
+            sys.stderr.flush()
+def run_phase(name, cases, fn, jobs, dry, quiet_skip=False, last=False, progress=None):
+    header = f"\n=== {name} ({len(cases)}) ==="
+    if progress:
+        progress.print_line(header)
+    else:
+        print(header, file=sys.stderr)
+        sys.stderr.flush()
+    
+    ok, fail = [], []
+    with ThreadPoolExecutor(max_workers=jobs) as ex:
+        futs = {ex.submit(fn, c): c for c in cases}
+        for fut in as_completed(futs):
+            c = futs[fut]
+            try:
+                rc = fut.result()
+            except Exception as e:
+                rc, e = 1, e
+                msg = f"  ERR  {c['instance_id']}: {e}"
+                if progress: progress.print_line(msg)
+                else: print(msg, file=sys.stderr)
+            
+            if rc == 0:
+                ok.append(c)
+                msg = f"  OK   {c['tpl']}"
+                if progress: progress.print_line(msg)
+                else: print(msg, file=sys.stderr)
+            elif rc == 2:
+                ok.append(c)
+                if not quiet_skip:
+                    msg = f"  SKIP {c['tpl']}"
+                    if progress: progress.print_line(msg)
+                    else: print(msg, file=sys.stderr)
+            else:
+                fail.append(c)
+                msg = f"  FAIL {c['instance_id']}"
+                if progress: progress.print_line(msg)
+                else: print(msg, file=sys.stderr)
+            
+            if progress is not None and (rc != 0 or last):
+                progress.done_one()
+    
+    summary = f"  => {name}: {len(ok)} ok, {len(fail)} fail"
+    if progress:
+        progress.print_line(summary)
+    else:
+        print(summary, file=sys.stderr)
+    
+    return ok, fail
+def write_json(cases, path):
+    data = {c["replay_file"]: c["tpl"] for c in
+            sorted(cases, key=lambda c: c["replay_file"])}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    return path
+def selftest():
+    assert tpl_name("bombsimon-wsl", "108") == "swb-bombsimon-wsl-108"
+    assert tpl_name("validatorjs-validator.js", "1306") == \
+        "swb-validatorjs-validator-js-1306"
+    row = {"instance_id": "bombsimon__wsl-108",
+           "image_arm64": "swr.cn-north-4.myhuaweicloud.com/kunpeng-ai/"
+                          "swerebench-arm64-bombsimon-wsl:108-bbddf87",
+           "image_x86": "x", "replay_file": "bombsimon__wsl-108.replay.json",
+           "language": "go", "wall_sec_arm": "1315.6", "wall_sec_x86": "1324.1"}
+    c = parse_row(row, "arm64")
+    assert c["task"] == "bombsimon-wsl" and c["num"] == "108"
+    assert c["tpl"] == "swb-bombsimon-wsl-108"
+    print("selftest OK", file=sys.stderr)
+def show_image_sizes(cases, arch, dry=False, jobs=1):
+    """Show image sizes for filtered cases (merged remote & local for compact view)."""
+    print(f"\n=== Image Sizes ({len(cases)} images) ===", file=sys.stderr)
+    print(f"{'Instance':<35} {'Lang':<6} {'Remote Size':>12} {'Local Size':>12}", file=sys.stderr)
+    print("-" * 70, file=sys.stderr)
+    
+    total_remote_size = 0
+    total_local_size = 0
+    remote_count = 0
+    local_count = 0
+    
+    def get_size_info(c):
+        remote_size = get_image_size(c["remote"], dry)
+        local_size = get_image_size(c["local_ref"], dry) if not dry else None
+        return c, remote_size, local_size
+    
+    if jobs == 1:
+        results = [get_size_info(c) for c in cases]
+    else:
+        with ThreadPoolExecutor(max_workers=jobs) as ex:
+            results = list(ex.map(lambda c: get_size_info(c), cases))
+    
+    for c, r_size, l_size in results:
+        r_str = format_size(r_size)
+        l_str = format_size(l_size)
+        
+        if r_size is not None:
+            total_remote_size += r_size
+            remote_count += 1
+        if l_size is not None:
+            total_local_size += l_size
+            local_count += 1
+            
+        print(f"{c['instance_id']:<35} {c['language']:<6} {r_str:>12} {l_str:>12}", file=sys.stderr)
+    
+    print("-" * 70, file=sys.stderr)
+    print(f"Summary: Remote {remote_count}/{len(cases)} ({format_size(total_remote_size)}) | "
+          f"Local {local_count}/{len(cases)} ({format_size(total_local_size)})", file=sys.stderr)
+def main():
+    ap = argparse.ArgumentParser(description="build swerebench AgentEnv templates")
+    ap.add_argument("--manifest", default=MANIFEST_DEFAULT)
+    ap.add_argument("--langs", default=LANGS_DEFAULT, help="comma separated, default go,ts,java")
+    ap.add_argument("--max-wall", type=float, default=MAX_WALL_DEFAULT, help="max wall seconds")
+    ap.add_argument("--arch", default=ARCH_DEFAULT, choices=["arm64", "x86"], 
+                    help="Target architecture (default: auto-detect current machine)")
+    ap.add_argument("--registry", default=REG_DEFAULT)
+    ap.add_argument("--jobs", type=int, default=1)
+    ap.add_argument("--phase", default=",".join(PHASES),
+                    help="run selected phases, comma separated: pull,tag,push,aenv")
+    ap.add_argument("--json-out", default=JSON_OUT_DEFAULT,
+                    help="trajectory->template json output path "
+                         "(default: trajectory-templates.json)")
+    ap.add_argument("--list", action="store_true", help="only list filtered cases and write json, skip docker")
+    ap.add_argument("--show-size", action="store_true", help="show image sizes for filtered cases")
+    ap.add_argument("--cleanup", action="store_true", help="delete local registry images for the filtered cases")
+    ap.add_argument("--dry-run", action="store_true", help="print commands without running")
+    ap.add_argument("--verbose", action="store_true",
+                    help="stream subprocess output (docker pull/push progress); requires --jobs 1")
+    ap.add_argument("--force", action="store_true",
+                    help="force pull, tag, and push even if local images exist, ensuring latest sync")
+    ap.add_argument("--selftest", action="store_true")
+    
+    # NEW: Add --all flag for full build
+    ap.add_argument("--all", action="store_true", 
+                    help="FULL BUILD: Process ALL cases in manifest (ignores --langs and --max-wall filters)")
+    
+    args = ap.parse_args()
+    if args.verbose and args.jobs != 1:
+        print("error: --verbose requires --jobs 1 (parallel progress bars would garble the console)",
+              file=sys.stderr)
+        return 2
+    if args.selftest:
+        selftest(); return 0
+    # Auto-detect architecture if not explicitly provided
+    if args.arch is None:
+        args.arch = detect_arch()
+        print(f"[Info] Auto-detected architecture: {args.arch}", file=sys.stderr)
+    langs = set(args.langs.split(","))
+    
+    # Pass process_all to load_cases
+    cases = load_cases(args.manifest, langs, args.max_wall, args.arch, args.registry, process_all=args.all)
+    
+    from collections import Counter
+    bd = Counter(c["language"] for c in cases)
+    
+    filter_desc = "ALL CASES (no filter)" if args.all else f"langs={sorted(langs)} arch={args.arch} wall<{args.max_wall}s"
+    print(f"manifest={args.manifest}", file=sys.stderr)
+    print(f"filter: {filter_desc} => {len(cases)} cases {dict(bd)}", file=sys.stderr)
+    
+    if args.all:
+        print("[WARNING] Running in FULL BUILD mode. This may consume significant disk space and time.", file=sys.stderr)
+    jpath = write_json(cases, args.json_out)
+    print(f"JSON => {jpath} ({len(cases)} entries)", file=sys.stderr)
+    # Handle cleanup early
+    if args.cleanup:
+        print(f"\n=== Cleaning up {len(cases)} local images ===", file=sys.stderr)
+        cleaned = 0
+        for c in cases:
+            if image_exists(c["local_ref"]):
+                print(f"  Removing {c['local_ref']}", file=sys.stderr)
+                run(["docker", "rmi", "-f", c["local_ref"]], dry=args.dry_run, label="cleanup")
+                cleaned += 1
+            else:
+                if not args.dry_run:
+                    print(f"  Skipping (not found) {c['local_ref']}", file=sys.stderr)
+        print(f"Cleanup done. Removed {cleaned} images.", file=sys.stderr)
+        print("Hint: Run 'docker image prune -f' to reclaim disk space from dangling layers.", file=sys.stderr)
+        return 0
+    if args.show_size:
+        show_image_sizes(cases, args.arch, args.dry_run, args.jobs)
+        return 0
+    if args.list:
+        for c in cases:
+            print(f"{c['language']:5} {c['wall']:7.1f}  {c['replay_file']:55} "
+                  f"{c['tpl']}")
+        return 0
+    # Pre-checks that might output to stderr, done BEFORE progress bar initializes
+    for c in cases:
+        c["local_pre"] = image_exists(c["local_ref"]) if not args.dry_run else False
+    phases = [p for p in PHASES if p in set(args.phase.split(","))]
+    existing = set() if args.dry_run else (
+        aenv_existing_templates() if "aenv" in phases else set())
+    
+    if "aenv" in phases and not existing and not args.dry_run:
+        print("warn: aenv not found or template list empty; new templates will still be attempted", file=sys.stderr)
+    progress = Progress(len(cases), args.verbose)
+    last_phase = phases[-1] if phases else None
+    alive = cases
+    for p in phases:
+        is_last = (p == last_phase)
+        if p == "pull":
+            alive, fail = run_phase("pull", alive,
+                                   lambda c: do_pull(c, args.dry_run, args.arch, args.verbose, args.force),
+                                   args.jobs, args.dry_run, last=is_last, progress=progress)
+        elif p == "tag":
+            alive, fail = run_phase("tag", alive,
+                                   lambda c: do_tag(c, args.dry_run, args.arch, args.verbose, args.force),
+                                   args.jobs, args.dry_run, last=is_last, progress=progress)
+        elif p == "push":
+            alive, fail = run_phase("push", alive,
+                                   lambda c: do_push(c, args.dry_run, args.arch, args.verbose, args.force),
+                                   args.jobs, args.dry_run, quiet_skip=True,
+                                   last=is_last, progress=progress)
+        elif p == "aenv":
+            alive, fail = run_phase("aenv", alive,
+                                   lambda c: do_aenv(c, args.dry_run, args.arch, existing, args.verbose),
+                                   args.jobs, args.dry_run, last=is_last, progress=progress)
+        if not alive:
+            progress.print_line("no surviving cases; stopping later phases")
+            break
+            
+    progress.finish()
+    
+    if args.force:
+        print(f"\n[Hint] To cleanly delete these {len(cases)} templates before retrying, run:", file=sys.stderr)
+        print(f"  python3 -c \"import json; print('\n'.join(json.load(open('{args.json_out}')).values()))\" | xargs -I{{}} aenv template delete {{}}", file=sys.stderr)
+        
+    print(f"\ndone. list templates: aenv template list | grep swb-", file=sys.stderr)
+    return 0
+if __name__ == "__main__":
+    sys.exit(main())

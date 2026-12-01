@@ -1,0 +1,891 @@
+{
+ "environment": "main",
+ "trajectory": [
+  {
+   "action": "ln -sfn /sqlmesh /testbed && ls /testbed | head -3; go clean -cache 2>/dev/null; rm -rf /testbed/target /testbed/dist /testbed/build /testbed/out /testbed/.gradle /testbed/node_modules/.cache 2>/dev/null; find /testbed -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null; find /testbed -name '*.tsbuildinfo' -delete 2>/dev/null; find /testbed -name '*.o' -delete 2>/dev/null; true; rm -rf /tmp/jest_* /testbed/node_modules/.vite /testbed/.parcel-cache /testbed/.eslintcache 2>/dev/null; true",
+   "thought": "软链对齐原版 trace 的 /testbed 路径",
+   "response": "",
+   "delay_time": 0.0
+  },
+  {
+   "action": "find /testbed -type f -name \"*.py\" | grep -E \"(format|context)\" | head -20",
+   "thought": "I'll start by exploring the repository structure to understand the codebase and locate the relevant files for the `sqlmesh format` command.",
+   "response": "I'll start by exploring the repository structure to understand the codebase and locate the relevant files for the `sqlmesh format` command.",
+   "delay_time": 4.02,
+   "delay_time_orig": 6.77,
+   "prompt_tokens": 1253,
+   "output_tokens": 108
+  },
+  {
+   "action": "ls -la /testbed",
+   "thought": "",
+   "response": "",
+   "delay_time": 2.25,
+   "delay_time_orig": 3.58,
+   "prompt_tokens": 1451,
+   "output_tokens": 53
+  },
+  {
+   "action": "cat /testbed/sqlmesh/core/config/format.py",
+   "thought": "Let me look at the PR description more carefully. The issue is that `sqlmesh format` strips comments from SQL. Let me first check the format-related files:",
+   "response": "Let me look at the PR description more carefully. The issue is that `sqlmesh format` strips comments from SQL. Let me first check the format-related files:",
+   "delay_time": 3.66,
+   "delay_time_orig": 6.68,
+   "prompt_tokens": 2067,
+   "output_tokens": 89
+  },
+  {
+   "action": "wc -l /testbed/sqlmesh/core/context.py",
+   "thought": "Now let me check the context.py file to see the format method:",
+   "response": "Now let me check the context.py file to see the format method:",
+   "delay_time": 3.23,
+   "delay_time_orig": 3.65,
+   "prompt_tokens": 2496,
+   "output_tokens": 72
+  },
+  {
+   "action": "grep -n \"def format\" /testbed/sqlmesh/core/context.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 3.03,
+   "delay_time_orig": 4.83,
+   "prompt_tokens": 2599,
+   "output_tokens": 65
+  },
+  {
+   "action": "sed -n '862,950p' /testbed/sqlmesh/core/context.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 3.1,
+   "delay_time_orig": 6.84,
+   "prompt_tokens": 2691,
+   "output_tokens": 66
+  },
+  {
+   "action": "grep -n \"def format_model_expressions\" /testbed/sqlmesh/core/context.py",
+   "thought": "Now let me look at the `format_model_expressions` function to understand how it formats SQL:",
+   "response": "Now let me look at the `format_model_expressions` function to understand how it formats SQL:",
+   "delay_time": 4.18,
+   "delay_time_orig": 8.8,
+   "prompt_tokens": 3826,
+   "output_tokens": 87
+  },
+  {
+   "action": "grep -n \"format_model_expressions\" /testbed/sqlmesh/core/context.py | head -5",
+   "thought": "",
+   "response": "",
+   "delay_time": 3.64,
+   "delay_time_orig": 3.31,
+   "prompt_tokens": 3932,
+   "output_tokens": 70
+  },
+  {
+   "action": "sed -n '1,100p' /testbed/sqlmesh/core/context.py | grep -A 5 \"from sqlmesh\"",
+   "thought": "",
+   "response": "",
+   "delay_time": 3.95,
+   "delay_time_orig": 6.43,
+   "prompt_tokens": 4052,
+   "output_tokens": 78
+  },
+  {
+   "action": "find /testbed -name \"dialect.py\" | grep -E \"core/dialect.py$\"",
+   "thought": "So `format_model_expressions` is imported from `sqlmesh.core.dialect`. Let me check that file:",
+   "response": "So `format_model_expressions` is imported from `sqlmesh.core.dialect`. Let me check that file:",
+   "delay_time": 4.74,
+   "delay_time_orig": 8.87,
+   "prompt_tokens": 4633,
+   "output_tokens": 96
+  },
+  {
+   "action": "grep -n \"def format_model_expressions\" /testbed/sqlmesh/core/dialect.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 3.82,
+   "delay_time_orig": 3.98,
+   "prompt_tokens": 4758,
+   "output_tokens": 67
+  },
+  {
+   "action": "sed -n '597,650p' /testbed/sqlmesh/core/dialect.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 3.78,
+   "delay_time_orig": 8.53,
+   "prompt_tokens": 4853,
+   "output_tokens": 65
+  },
+  {
+   "action": "cat /testbed/tests/core/test_format.py",
+   "thought": "Now I can see the issue! The `format_model_expressions` function calls `.sql(pretty=True, dialect=dialect, **kwargs)` on the expressions. The problem is likely in how sqlglot generates SQL - it might not be preserving comments by default. Let me check if there's a test file that shows the expected behavior:",
+   "response": "Now I can see the issue! The `format_model_expressions` function calls `.sql(pretty=True, dialect=dialect, **kwargs)` on the expressions. The problem is likely in how sqlglot generates SQL - it might not be preserving comments by default. Let me check if there's a test file that shows the expected behavior:",
+   "delay_time": 5.95,
+   "delay_time_orig": 7.89,
+   "prompt_tokens": 5458,
+   "output_tokens": 124
+  },
+  {
+   "action": "cat > /testbed/test_comment_issue.py << 'EOF'\nimport tempfile\nimport pathlib\nfrom sqlmesh.core.config import Config\nfrom sqlmesh.core.context import Context\n\n# Create a temporary directory with a model that has a comment\nwith tempfile.TemporaryDirectory() as tmp_dir:\n    tmp_path = pathlib.Path(tmp_dir)\n    models_dir = tmp_path / \"models\"\n    models_dir.mkdir()\n    \n    # Create a model file with a comment\n    model_file = models_dir / \"test_model.sql\"\n    original_content = \"\"\"MODEL (name test.model);\n\nSELECT\n  *\nFROM underlying\nWHERE\n  @MY_CUSTOM_MACRO() /* this comment gets removed by sqlmesh format */\n\"\"\"\n    model_file.write_text(original_content)\n    \n    print(\"Original content:\")\n    print(original_content)\n    print(\"=\" * 80)\n    \n    # Create context and format\n    config = Config()\n    context = Context(paths=tmp_path, config=config)\n    context.load()\n    context.format()\n    \n    # Read the formatted content\n    formatted_content = model_file.read_text()\n    print(\"\\nFormatted content:\")\n    print(formatted_content)\n    print(\"=\" * 80)\n    \n    # Check if comment is preserved\n    if \"/* this comment gets removed by sqlmesh format */\" in formatted_content:\n        print(\"\\n✓ Comment was preserved!\")\n    else:\n        print(\"\\n✗ Comment was REMOVED!\")\nEOF\n",
+   "thought": "Now let me create a test script to reproduce the issue with comments being stripped:",
+   "response": "Now let me create a test script to reproduce the issue with comments being stripped:",
+   "delay_time": 18.01,
+   "delay_time_orig": 3.63,
+   "prompt_tokens": 6722,
+   "output_tokens": 473
+  },
+  {
+   "action": "cd /testbed && python test_comment_issue.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 4.27,
+   "delay_time_orig": 4.03,
+   "prompt_tokens": 7214,
+   "output_tokens": 56
+  },
+  {
+   "action": "cat > /testbed/test_comment_simple.py << 'EOF'\nfrom sqlmesh.core.dialect import parse, format_model_expressions\n\n# Test SQL with a comment\nsql_with_comment = \"\"\"MODEL (name test.model);\n\nSELECT\n  *\nFROM underlying\nWHERE\n  @MY_CUSTOM_MACRO() /* this comment gets removed by sqlmesh format */\n\"\"\"\n\nprint(\"Original SQL:\")\nprint(sql_with_comment)\nprint(\"=\" * 80)\n\n# Parse and format\nexpressions = parse(sql_with_comment)\nformatted = format_model_expressions(expressions, dialect=None)\n\nprint(\"\\nFormatted SQL:\")\nprint(formatted)\nprint(\"=\" * 80)\n\n# Check if comment is preserved\nif \"/* this comment gets removed by sqlmesh format */\" in formatted:\n    print(\"\\n✓ Comment was preserved!\")\nelse:\n    print(\"\\n✗ Comment was REMOVED!\")\nEOF\n",
+   "thought": "There's an error with the test setup. Let me simplify the test:",
+   "response": "There's an error with the test setup. Let me simplify the test:",
+   "delay_time": 13.65,
+   "delay_time_orig": 6.1,
+   "prompt_tokens": 7855,
+   "output_tokens": 331
+  },
+  {
+   "action": "cd /testbed && python test_comment_simple.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 4.6,
+   "delay_time_orig": 5.95,
+   "prompt_tokens": 8205,
+   "output_tokens": 56
+  },
+  {
+   "action": "cat > /testbed/test_comment_parse.py << 'EOF'\nfrom sqlmesh.core.dialect import parse\n\n# Test SQL with a comment\nsql_with_comment = \"\"\"MODEL (name test.model);\n\nSELECT\n  *\nFROM underlying\nWHERE\n  @MY_CUSTOM_MACRO() /* this comment gets removed by sqlmesh format */\n\"\"\"\n\nprint(\"Original SQL:\")\nprint(sql_with_comment)\nprint(\"=\" * 80)\n\n# Parse\nexpressions = parse(sql_with_comment)\n\nprint(\"\\nParsed expressions:\")\nfor i, expr in enumerate(expressions):\n    print(f\"\\nExpression {i}:\")\n    print(f\"  Type: {type(expr)}\")\n    print(f\"  Comments: {expr.comments}\")\n    print(f\"  SQL: {expr.sql()}\")\n    \n    # Try to find comments in children\n    def find_comments(node, depth=0):\n        if hasattr(node, 'comments') and node.comments:\n            print(f\"  {'  ' * depth}{type(node).__name__} has comments: {node.comments}\")\n        if hasattr(node, 'expressions'):\n            for child in node.expressions:\n                find_comments(child, depth + 1)\n        if hasattr(node, 'args'):\n            for key, child in node.args.items():\n                if isinstance(child, list):\n                    for item in child:\n                        if hasattr(item, '__dict__'):\n                            find_comments(item, depth + 1)\n                elif hasattr(child, '__dict__'):\n                    find_comments(child, depth + 1)\n    \n    find_comments(expr)\nEOF\n",
+   "thought": "Perfect! I've confirmed the issue. The comment is being removed during formatting. Now let me investigate how sqlglot handles comments. Let me check what happens when we parse the SQL:",
+   "response": "Perfect! I've confirmed the issue. The comment is being removed during formatting. Now let me investigate how sqlglot handles comments. Let me check what happens when we parse the SQL:",
+   "delay_time": 19.76,
+   "delay_time_orig": 7.44,
+   "prompt_tokens": 8372,
+   "output_tokens": 509
+  },
+  {
+   "action": "cd /testbed && python test_comment_parse.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 4.83,
+   "delay_time_orig": 3.56,
+   "prompt_tokens": 8900,
+   "output_tokens": 56
+  },
+  {
+   "action": "cat > /testbed/test_sqlglot_comments.py << 'EOF'\nimport sqlglot\nfrom sqlmesh.core.dialect import parse\n\n# Test SQL with a comment\nsql_with_comment = \"\"\"SELECT\n  *\nFROM underlying\nWHERE\n  @MY_CUSTOM_MACRO() /* this comment gets removed by sqlmesh format */\n\"\"\"\n\nprint(\"Original SQL:\")\nprint(sql_with_comment)\nprint(\"=\" * 80)\n\n# Parse\nexpressions = parse(sql_with_comment)\n\nprint(\"\\nParsed expression:\")\nexpr = expressions[0]\nprint(f\"Type: {type(expr)}\")\n\n# Find the Anonymous node with the comment\ndef find_anonymous(node):\n    if hasattr(node, '__class__') and node.__class__.__name__ == 'Anonymous':\n        return node\n    if hasattr(node, 'expressions'):\n        for child in node.expressions:\n            result = find_anonymous(child)\n            if result:\n                return result\n    if hasattr(node, 'args'):\n        for key, child in node.args.items():\n            if isinstance(child, list):\n                for item in child:\n                    if hasattr(item, '__dict__'):\n                        result = find_anonymous(item)\n                        if result:\n                            return result\n            elif hasattr(child, '__dict__'):\n                result = find_anonymous(child)\n                if result:\n                    return result\n    return None\n\nanon = find_anonymous(expr)\nif anon:\n    print(f\"\\nAnonymous node found: {anon}\")\n    print(f\"Comments: {anon.comments}\")\n\n# Try different ways to generate SQL\nprint(\"\\n1. Default .sql():\")\nprint(expr.sql())\n\nprint(\"\\n2. .sql(pretty=True):\")\nprint(expr.sql(pretty=True))\n\nprint(\"\\n3. .sql(pretty=True, comments=True):\")\nprint(expr.sql(pretty=True, comments=True))\n\nprint(\"\\n4. Check sqlglot version:\")\nprint(sqlglot.__version__)\nEOF\n",
+   "thought": "Excellent! The comment is being parsed and attached to the `Anonymous` node (which represents the macro `@MY_CUSTOM_MACRO()`). The issue is that when we call `.sql(pretty=True, ...)`, the comments are not being preserved in the output. Let me check the sqlglot documentation or code to see how to preserve comments:",
+   "response": "Excellent! The comment is being parsed and attached to the `Anonymous` node (which represents the macro `@MY_CUSTOM_MACRO()`). The issue is that when we call `.sql(pretty=True, ...)`, the comments are not being preserved in the output. Let me check the sqlglot documentation or code to see how to preserve comments:",
+   "delay_time": 24.88,
+   "delay_time_orig": 8.32,
+   "prompt_tokens": 9148,
+   "output_tokens": 655
+  },
+  {
+   "action": "cd /testbed && python test_sqlglot_comments.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 5.24,
+   "delay_time_orig": 6.23,
+   "prompt_tokens": 9822,
+   "output_tokens": 59
+  },
+  {
+   "action": "python -c \"import sqlglot; import inspect; print(inspect.getfile(sqlglot.generate))\"",
+   "thought": "Interesting! Even with `comments=True`, the comment is not being preserved. Let me check the sqlglot generator to understand how comments work:",
+   "response": "Interesting! Even with `comments=True`, the comment is not being preserved. Let me check the sqlglot generator to understand how comments work:",
+   "delay_time": 6.73,
+   "delay_time_orig": 7.77,
+   "prompt_tokens": 10100,
+   "output_tokens": 101
+  },
+  {
+   "action": "python -c \"import sqlglot.generator; import inspect; print(inspect.getfile(sqlglot.generator))\"",
+   "thought": "",
+   "response": "",
+   "delay_time": 5.83,
+   "delay_time_orig": 9.95,
+   "prompt_tokens": 10295,
+   "output_tokens": 72
+  },
+  {
+   "action": "grep -n \"def anonymous_sql\" /usr/local/lib/python3.10/site-packages/sqlglot/generator.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 5.93,
+   "delay_time_orig": 5.36,
+   "prompt_tokens": 10403,
+   "output_tokens": 74
+  },
+  {
+   "action": "sed -n '2914,2930p' /usr/local/lib/python3.10/site-packages/sqlglot/generator.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 6.07,
+   "delay_time_orig": 3.23,
+   "prompt_tokens": 10521,
+   "output_tokens": 77
+  },
+  {
+   "action": "grep -n \"def sql\" /usr/local/lib/python3.10/site-packages/sqlglot/generator.py | head -5",
+   "thought": "Let me check how the generator handles comments in general:",
+   "response": "Let me check how the generator handles comments in general:",
+   "delay_time": 6.56,
+   "delay_time_orig": 3.08,
+   "prompt_tokens": 10882,
+   "output_tokens": 88
+  },
+  {
+   "action": "sed -n '793,850p' /usr/local/lib/python3.10/site-packages/sqlglot/generator.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 6.07,
+   "delay_time_orig": 3.19,
+   "prompt_tokens": 10997,
+   "output_tokens": 72
+  },
+  {
+   "action": "grep -n \"def maybe_comment\" /usr/local/lib/python3.10/site-packages/sqlglot/generator.py",
+   "thought": "Good! I can see that the `sql` method has a `comment` parameter and calls `self.maybe_comment(sql, expression)` if `self.comments` is True. Let me check what `maybe_comment` does:",
+   "response": "Good! I can see that the `sql` method has a `comment` parameter and calls `self.maybe_comment(sql, expression)` if `self.comments` is True. Let me check what `maybe_comment` does:",
+   "delay_time": 7.87,
+   "delay_time_orig": 7.65,
+   "prompt_tokens": 11699,
+   "output_tokens": 119
+  },
+  {
+   "action": "sed -n '710,730p' /usr/local/lib/python3.10/site-packages/sqlglot/generator.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 6.28,
+   "delay_time_orig": 3.17,
+   "prompt_tokens": 11846,
+   "output_tokens": 70
+  },
+  {
+   "action": "sed -n '710,750p' /usr/local/lib/python3.10/site-packages/sqlglot/generator.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 6.43,
+   "delay_time_orig": 8.67,
+   "prompt_tokens": 12096,
+   "output_tokens": 72
+  },
+  {
+   "action": "grep -n \"self.comments\" /usr/local/lib/python3.10/site-packages/sqlglot/generator.py | head -10",
+   "thought": "Now let me check if the generator has a `comments` attribute and how it's initialized:",
+   "response": "Now let me check if the generator has a `comments` attribute and how it's initialized:",
+   "delay_time": 7.34,
+   "delay_time_orig": 3.21,
+   "prompt_tokens": 12520,
+   "output_tokens": 95
+  },
+  {
+   "action": "sed -n '580,630p' /usr/local/lib/python3.10/site-packages/sqlglot/generator.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 6.66,
+   "delay_time_orig": 5.26,
+   "prompt_tokens": 12682,
+   "output_tokens": 73
+  },
+  {
+   "action": "python -c \"import sqlglot.expressions as exp; import inspect; print(inspect.getfile(exp.Expression))\"",
+   "thought": "Perfect! I can see that the generator has a `comments` parameter that defaults to `True`. Now let me check how sqlglot's `.sql()` method passes parameters to the generator:",
+   "response": "Perfect! I can see that the generator has a `comments` parameter that defaults to `True`. Now let me check how sqlglot's `.sql()` method passes parameters to the generator:",
+   "delay_time": 8.09,
+   "delay_time_orig": 8.3,
+   "prompt_tokens": 13182,
+   "output_tokens": 111
+  },
+  {
+   "action": "grep -n \"def sql\" /usr/local/lib/python3.10/site-packages/sqlglot/expressions.py | head -5",
+   "thought": "",
+   "response": "",
+   "delay_time": 7.01,
+   "delay_time_orig": 8.66,
+   "prompt_tokens": 13330,
+   "output_tokens": 77
+  },
+  {
+   "action": "sed -n '594,640p' /usr/local/lib/python3.10/site-packages/sqlglot/expressions.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 6.99,
+   "delay_time_orig": 7.1,
+   "prompt_tokens": 13473,
+   "output_tokens": 75
+  },
+  {
+   "action": "cat > /testbed/test_comments_explicit.py << 'EOF'\nfrom sqlmesh.core.dialect import parse\n\n# Test SQL with a comment\nsql_with_comment = \"\"\"SELECT\n  *\nFROM underlying\nWHERE\n  @MY_CUSTOM_MACRO() /* this comment gets removed by sqlmesh format */\n\"\"\"\n\nprint(\"Original SQL:\")\nprint(sql_with_comment)\nprint(\"=\" * 80)\n\n# Parse\nexpressions = parse(sql_with_comment)\nexpr = expressions[0]\n\n# Try different ways to generate SQL\nprint(\"\\n1. .sql(pretty=True):\")\nprint(expr.sql(pretty=True))\n\nprint(\"\\n2. .sql(pretty=True, comments=True):\")\nprint(expr.sql(pretty=True, comments=True))\n\nprint(\"\\n3. Check if comment is in the expression tree:\")\ndef find_comments(node, depth=0):\n    if hasattr(node, 'comments') and node.comments:\n        print(f\"  {'  ' * depth}{type(node).__name__}: {node.comments}\")\n    if hasattr(node, 'expressions'):\n        for child in node.expressions:\n            find_comments(child, depth + 1)\n    if hasattr(node, 'args'):\n        for key, child in node.args.items():\n            if isinstance(child, list):\n                for item in child:\n                    if hasattr(item, '__dict__'):\n                        find_comments(item, depth + 1)\n            elif hasattr(child, '__dict__'):\n                find_comments(child, depth + 1)\n\nfind_comments(expr)\nEOF\n",
+   "thought": "So the `.sql()` method passes `**opts` to the generator. Let me test if passing `comments=True` explicitly works:",
+   "response": "So the `.sql()` method passes `**opts` to the generator. Let me test if passing `comments=True` explicitly works:",
+   "delay_time": 20.77,
+   "delay_time_orig": 3.58,
+   "prompt_tokens": 14003,
+   "output_tokens": 483
+  },
+  {
+   "action": "cd /testbed && python test_comments_explicit.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 6.77,
+   "delay_time_orig": 4.33,
+   "prompt_tokens": 14505,
+   "output_tokens": 58
+  },
+  {
+   "action": "sed -n '2914,2925p' /usr/local/lib/python3.10/site-packages/sqlglot/generator.py",
+   "thought": "So even with `comments=True`, the comment is not being preserved. Let me look more closely at the `anonymous_sql` method and see if it's calling `self.sql` with the comment parameter:",
+   "response": "So even with `comments=True`, the comment is not being preserved. Let me look more closely at the `anonymous_sql` method and see if it's calling `self.sql` with the comment parameter:",
+   "delay_time": 8.77,
+   "delay_time_orig": 9.67,
+   "prompt_tokens": 14710,
+   "output_tokens": 116
+  },
+  {
+   "action": "grep -n \"def func\" /usr/local/lib/python3.10/site-packages/sqlglot/generator.py | head -5",
+   "thought": "The issue is that `anonymous_sql` calls `self.func()` which doesn't preserve comments. Let me check what `self.func` does:",
+   "response": "The issue is that `anonymous_sql` calls `self.func()` which doesn't preserve comments. Let me check what `self.func` does:",
+   "delay_time": 8.54,
+   "delay_time_orig": 3.69,
+   "prompt_tokens": 15018,
+   "output_tokens": 106
+  },
+  {
+   "action": "sed -n '3423,3450p' /usr/local/lib/python3.10/site-packages/sqlglot/generator.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 7.49,
+   "delay_time_orig": 8.49,
+   "prompt_tokens": 15176,
+   "output_tokens": 73
+  },
+  {
+   "action": "grep -n \"class.*Generator\" /testbed/sqlmesh/core/dialect.py",
+   "thought": "I see the problem! The `anonymous_sql` method doesn't call `self.maybe_comment` to add the comments to the generated SQL. It just returns the result from `self.func()`. \n\nLet me check if there's a way to fix this in sqlmesh by overriding the generator or by handling it differently. Let me look at how sqlmesh uses sqlglot:",
+   "response": "I see the problem! The `anonymous_sql` method doesn't call `self.maybe_comment` to add the comments to the generated SQL. It just returns the result from `self.func()`. \n\nLet me check if there's a way to fix this in sqlmesh by overriding the generator or by handling it differently. Let me look at how sqlmesh uses sqlglot:",
+   "delay_time": 10.03,
+   "delay_time_orig": 6.77,
+   "prompt_tokens": 15593,
+   "output_tokens": 145
+  },
+  {
+   "action": "find /testbed/sqlmesh -name \"*.py\" -exec grep -l \"Generator\" {} \\; | head -10",
+   "thought": "Let me check if sqlmesh has any custom generator:",
+   "response": "Let me check if sqlmesh has any custom generator:",
+   "delay_time": 8.22,
+   "delay_time_orig": 5.6,
+   "prompt_tokens": 15757,
+   "output_tokens": 89
+  },
+  {
+   "action": "grep -n \"import.*generator\" /testbed/sqlmesh/core/dialect.py",
+   "thought": "Let me look at the dialect.py file more carefully to see if there's any custom handling:",
+   "response": "Let me look at the dialect.py file more carefully to see if there's any custom handling:",
+   "delay_time": 8.16,
+   "delay_time_orig": 8.51,
+   "prompt_tokens": 15967,
+   "output_tokens": 85
+  },
+  {
+   "action": "grep -n \"from sqlglot\" /testbed/sqlmesh/core/dialect.py | head -20",
+   "thought": "",
+   "response": "",
+   "delay_time": 7.69,
+   "delay_time_orig": 8.24,
+   "prompt_tokens": 16071,
+   "output_tokens": 70
+  },
+  {
+   "action": "grep -n \"class.*Generator\" /testbed/sqlmesh/core/dialect.py",
+   "thought": "Good! sqlmesh imports `Generator` from sqlglot. Let me check if there's a custom generator class:",
+   "response": "Good! sqlmesh imports `Generator` from sqlglot. Let me check if there's a custom generator class:",
+   "delay_time": 8.44,
+   "delay_time_orig": 7.23,
+   "prompt_tokens": 16317,
+   "output_tokens": 90
+  },
+  {
+   "action": "grep -n \"^class \" /testbed/sqlmesh/core/dialect.py",
+   "thought": "Let me look at the entire dialect.py file structure:",
+   "response": "Let me look at the entire dialect.py file structure:",
+   "delay_time": 7.98,
+   "delay_time_orig": 8.03,
+   "prompt_tokens": 16426,
+   "output_tokens": 75
+  },
+  {
+   "action": "grep -n \"class.*Dialect\" /testbed/sqlmesh/core/dialect.py",
+   "thought": "Now let me check if there's a custom dialect class that might have a generator:",
+   "response": "Now let me check if there's a custom dialect class that might have a generator:",
+   "delay_time": 8.35,
+   "delay_time_orig": 9.92,
+   "prompt_tokens": 16664,
+   "output_tokens": 84
+  },
+  {
+   "action": "cat > /testbed/test_detailed_format.py << 'EOF'\nfrom sqlmesh.core.dialect import parse, format_model_expressions\nimport sqlglot\n\n# Test SQL with a comment\nsql_with_comment = \"\"\"MODEL (name test.model);\n\nSELECT\n  *\nFROM underlying\nWHERE\n  @MY_CUSTOM_MACRO() /* this comment gets removed by sqlmesh format */\n\"\"\"\n\nprint(\"Original SQL:\")\nprint(sql_with_comment)\nprint(\"=\" * 80)\n\n# Parse\nexpressions = parse(sql_with_comment)\n\nprint(\"\\nParsed expressions:\")\nfor i, expr in enumerate(expressions):\n    print(f\"\\nExpression {i}: {type(expr).__name__}\")\n    \n# Now let's manually generate SQL for each expression\nprint(\"\\n\" + \"=\" * 80)\nprint(\"Manual generation:\")\nprint(\"=\" * 80)\n\nfor i, expr in enumerate(expressions):\n    print(f\"\\nExpression {i}:\")\n    # Generate with comments=True\n    sql = expr.sql(pretty=True, comments=True)\n    print(sql)\n    \n# Check what generator options are being used\nprint(\"\\n\" + \"=\" * 80)\nprint(\"Checking generator defaults:\")\nprint(\"=\" * 80)\nfrom sqlglot import Generator\ngen = Generator()\nprint(f\"Generator.comments default: {gen.comments}\")\nEOF\n",
+   "thought": "Let me look at the issue from a different angle. The problem is that when `anonymous_sql` is called, it doesn't preserve comments. Let me check if we can wrap the result with comments manually in the `format_model_expressions` function. But first, let me understand the actual issue better by looking at what happens during formatting:",
+   "response": "Let me look at the issue from a different angle. The problem is that when `anonymous_sql` is called, it doesn't preserve comments. Let me check if we can wrap the result with comments manually in the `format_model_expressions` function. But first, let me understand the actual issue better by looking at what happens during formatting:",
+   "delay_time": 22.86,
+   "delay_time_orig": 5.19,
+   "prompt_tokens": 16767,
+   "output_tokens": 518
+  },
+  {
+   "action": "cd /testbed && python test_detailed_format.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 7.73,
+   "delay_time_orig": 7.71,
+   "prompt_tokens": 17304,
+   "output_tokens": 59
+  },
+  {
+   "action": "grep -n \"MacroFunc\\|MacroVar\" /testbed/sqlmesh/core/dialect.py | head -20",
+   "thought": "So even with `comments=True` explicitly passed, the comment is still not preserved. This confirms that the issue is in sqlglot's `anonymous_sql` method not calling `self.maybe_comment`. \n\nNow I need to understand if this is a bug in sqlglot or if there's a workaround. Let me check if we can override the `anonymous_sql` method in a custom generator. But first, let me look at how macros are handled in sqlmesh:",
+   "response": "So even with `comments=True` explicitly passed, the comment is still not preserved. This confirms that the issue is in sqlglot's `anonymous_sql` method not calling `self.maybe_comment`. \n\nNow I need to understand if this is a bug in sqlglot or if there's a workaround. Let me check if we can override the `anonymous_sql` method in a custom generator. But first, let me look at how macros are handled in sqlmesh:",
+   "delay_time": 11.44,
+   "delay_time_orig": 8.56,
+   "prompt_tokens": 17514,
+   "output_tokens": 168
+  },
+  {
+   "action": "sed -n '583,600p' /testbed/sqlmesh/core/dialect.py",
+   "thought": "Excellent! There's a `_macro_func_sql` function that handles `MacroFunc`. Let me look at it:",
+   "response": "Excellent! There's a `_macro_func_sql` function that handles `MacroFunc`. Let me look at it:",
+   "delay_time": 8.85,
+   "delay_time_orig": 6.53,
+   "prompt_tokens": 17942,
+   "output_tokens": 86
+  },
+  {
+   "action": "cat > /testbed/test_macro_type.py << 'EOF'\nfrom sqlmesh.core.dialect import parse\n\n# Test SQL with a comment on an unknown macro\nsql_with_comment = \"\"\"SELECT\n  *\nFROM underlying\nWHERE\n  @MY_CUSTOM_MACRO() /* this comment gets removed by sqlmesh format */\n\"\"\"\n\nexpressions = parse(sql_with_comment)\nexpr = expressions[0]\n\n# Find the macro node\ndef find_macros(node, depth=0):\n    from sqlmesh.core.dialect import MacroFunc, MacroVar\n    if hasattr(node, '__class__'):\n        class_name = node.__class__.__name__\n        if class_name in ['MacroFunc', 'MacroVar', 'Anonymous']:\n            print(f\"{'  ' * depth}{class_name}: {node}\")\n            if hasattr(node, 'comments'):\n                print(f\"{'  ' * depth}  Comments: {node.comments}\")\n    if hasattr(node, 'expressions'):\n        for child in node.expressions:\n            find_macros(child, depth + 1)\n    if hasattr(node, 'args'):\n        for key, child in node.args.items():\n            if isinstance(child, list):\n                for item in child:\n                    if hasattr(item, '__dict__'):\n                        find_macros(item, depth + 1)\n            elif hasattr(child, '__dict__'):\n                find_macros(child, depth + 1)\n\nfind_macros(expr)\nEOF\n",
+   "thought": "Perfect! I found it! The `_macro_func_sql` function is the one that generates SQL for `MacroFunc` expressions, and it doesn't preserve comments! It just returns a formatted string without calling `self.maybe_comment`.\n\nLet me check what happens with `Anonymous` functions (which is what `@MY_CUSTOM_MACRO()` is parsed as when it's not a known macro):",
+   "response": "Perfect! I found it! The `_macro_func_sql` function is the one that generates SQL for `MacroFunc` expressions, and it doesn't preserve comments! It just returns a formatted string without calling `self.maybe_comment`.\n\nLet me check what happens with `Anonymous` functions (which is what `@MY_CUSTOM_MACRO()` is parsed as when it's not a known macro):",
+   "delay_time": 22.22,
+   "delay_time_orig": 5.03,
+   "prompt_tokens": 18246,
+   "output_tokens": 484
+  },
+  {
+   "action": "cd /testbed && python test_macro_type.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 8.15,
+   "delay_time_orig": 5.04,
+   "prompt_tokens": 18749,
+   "output_tokens": 57
+  },
+  {
+   "action": "sed -n '583,590p' /testbed/sqlmesh/core/dialect.py",
+   "thought": "Aha! So the `@MY_CUSTOM_MACRO()` is parsed as a `MacroFunc` which contains an `Anonymous` node. The comment is attached to the `Anonymous` node, but when `_macro_func_sql` generates the SQL, it doesn't preserve the comments from the inner `Anonymous` node.\n\nLet me look at the `_macro_func_sql` function more carefully and see how we can fix it:",
+   "response": "Aha! So the `@MY_CUSTOM_MACRO()` is parsed as a `MacroFunc` which contains an `Anonymous` node. The comment is attached to the `Anonymous` node, but when `_macro_func_sql` generates the SQL, it doesn't preserve the comments from the inner `Anonymous` node.\n\nLet me look at the `_macro_func_sql` function more carefully and see how we can fix it:",
+   "delay_time": 11.29,
+   "delay_time_orig": 4.11,
+   "prompt_tokens": 18881,
+   "output_tokens": 150
+  },
+  {
+   "action": "cat > /testbed/test_macro_structure.py << 'EOF'\nfrom sqlmesh.core.dialect import parse, MacroFunc\n\n# Test SQL with a comment on an unknown macro\nsql_with_comment = \"\"\"SELECT\n  *\nFROM underlying\nWHERE\n  @MY_CUSTOM_MACRO() /* this comment gets removed by sqlmesh format */\n\"\"\"\n\nexpressions = parse(sql_with_comment)\nexpr = expressions[0]\n\n# Find the MacroFunc node\ndef find_macro_func(node):\n    if isinstance(node, MacroFunc):\n        return node\n    if hasattr(node, 'expressions'):\n        for child in node.expressions:\n            result = find_macro_func(child)\n            if result:\n                return result\n    if hasattr(node, 'args'):\n        for key, child in node.args.items():\n            if isinstance(child, list):\n                for item in child:\n                    if hasattr(item, '__dict__'):\n                        result = find_macro_func(item)\n                        if result:\n                            return result\n            elif hasattr(child, '__dict__'):\n                result = find_macro_func(child)\n                if result:\n                    return result\n    return None\n\nmacro_func = find_macro_func(expr)\nif macro_func:\n    print(f\"MacroFunc: {macro_func}\")\n    print(f\"MacroFunc.comments: {macro_func.comments}\")\n    print(f\"MacroFunc.this: {macro_func.this}\")\n    print(f\"MacroFunc.this type: {type(macro_func.this)}\")\n    print(f\"MacroFunc.this.comments: {macro_func.this.comments}\")\n    print(f\"MacroFunc.expressions: {macro_func.expressions}\")\nEOF\n",
+   "thought": "The issue is clear: `_macro_func_sql` doesn't call `self.maybe_comment` to add comments. The fix should be to wrap the returned SQL with `self.maybe_comment`. Let me check what the expression object looks like:",
+   "response": "The issue is clear: `_macro_func_sql` doesn't call `self.maybe_comment` to add comments. The fix should be to wrap the returned SQL with `self.maybe_comment`. Let me check what the expression object looks like:",
+   "delay_time": 23.51,
+   "delay_time_orig": 6.82,
+   "prompt_tokens": 19128,
+   "output_tokens": 514
+  },
+  {
+   "action": "cd /testbed && python test_macro_structure.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 8.49,
+   "delay_time_orig": 4.04,
+   "prompt_tokens": 19661,
+   "output_tokens": 58
+  },
+  {
+   "action": "sed -n '580,595p' /testbed/sqlmesh/core/dialect.py",
+   "thought": "Perfect! So the comment is on `MacroFunc.this` (which is an `Anonymous` node), not on the `MacroFunc` itself. The fix needs to:\n\n1. Generate the SQL for the macro function\n2. Check if `expression.this` has comments\n3. If it does, use `self.maybe_comment` to add them to the generated SQL\n\nLet me now create the fix:",
+   "response": "Perfect! So the comment is on `MacroFunc.this` (which is an `Anonymous` node), not on the `MacroFunc` itself. The fix needs to:\n\n1. Generate the SQL for the macro function\n2. Check if `expression.this` has comments\n3. If it does, use `self.maybe_comment` to add them to the generated SQL\n\nLet me now create the fix:",
+   "delay_time": 11.54,
+   "delay_time_orig": 7.68,
+   "prompt_tokens": 19834,
+   "output_tokens": 148
+  },
+  {
+   "action": "sed -n '560,590p' /testbed/sqlmesh/core/dialect.py",
+   "thought": "Now let me look at the complete function to understand the context better:",
+   "response": "Now let me look at the complete function to understand the context better:",
+   "delay_time": 9.32,
+   "delay_time_orig": 6.78,
+   "prompt_tokens": 20159,
+   "output_tokens": 78
+  },
+  {
+   "action": "cat > /testbed/test_macro_detailed.py << 'EOF'\nfrom sqlmesh.core.dialect import parse, MacroFunc\n\n# Test SQL with a comment on an unknown macro\nsql_with_comment = \"\"\"SELECT @MY_CUSTOM_MACRO() /* this comment */\"\"\"\n\nexpressions = parse(sql_with_comment)\nexpr = expressions[0]\n\n# Find the MacroFunc node\ndef find_macro_func(node):\n    if isinstance(node, MacroFunc):\n        return node\n    if hasattr(node, 'expressions'):\n        for child in node.expressions:\n            result = find_macro_func(child)\n            if result:\n                return result\n    if hasattr(node, 'args'):\n        for key, child in node.args.items():\n            if isinstance(child, list):\n                for item in child:\n                    if hasattr(item, '__dict__'):\n                        result = find_macro_func(item)\n                        if result:\n                            return result\n            elif hasattr(child, '__dict__'):\n                result = find_macro_func(child)\n                if result:\n                    return result\n    return None\n\nmacro_func = find_macro_func(expr)\nif macro_func:\n    print(\"In _macro_func_sql:\")\n    print(f\"  expression (param) = {macro_func}\")\n    print(f\"  expression.comments = {macro_func.comments}\")\n    \n    # Line 584: expression = expression.this\n    inner_expr = macro_func.this\n    print(f\"\\n  After 'expression = expression.this':\")\n    print(f\"  expression = {inner_expr}\")\n    print(f\"  expression.name = {inner_expr.name}\")\n    print(f\"  expression.comments = {inner_expr.comments}\")\n    print(f\"  expression.expressions = {inner_expr.expressions}\")\nEOF\n",
+   "thought": "I see the issue now. In `_macro_func_sql`, the parameter is renamed from `expression` to `expression.this` on line 584. This is confusing. Let me trace through it more carefully:",
+   "response": "I see the issue now. In `_macro_func_sql`, the parameter is renamed from `expression` to `expression.this` on line 584. This is confusing. Let me trace through it more carefully:",
+   "delay_time": 24.62,
+   "delay_time_orig": 5.01,
+   "prompt_tokens": 20572,
+   "output_tokens": 533
+  },
+  {
+   "action": "cd /testbed && python test_macro_detailed.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 9.01,
+   "delay_time_orig": 6.66,
+   "prompt_tokens": 21124,
+   "output_tokens": 59
+  },
+  {
+   "action": "cat > /testbed/fix.patch << 'EOF'\n--- a/sqlmesh/core/dialect.py\n+++ b/sqlmesh/core/dialect.py\n@@ -581,10 +581,14 @@ def _macro_keyword_func_sql(self: Generator, expression: exp.Expression) -> str:\n \n \n def _macro_func_sql(self: Generator, expression: MacroFunc) -> str:\n+    # Save reference to the inner expression (Anonymous node) which may have comments\n+    inner_expression = expression.this\n     expression = expression.this\n     name = expression.name\n     if name in KEYWORD_MACROS:\n         return _macro_keyword_func_sql(self, expression)\n-    return f\"@{name}({self.format_args(*expression.expressions)})\"\n+    sql = f\"@{name}({self.format_args(*expression.expressions)})\"\n+    # Preserve comments from the inner expression (e.g., Anonymous node)\n+    return self.maybe_comment(sql, inner_expression)\n \n \n def _override(klass: t.Type[Tokenizer | Parser], func: t.Callable) -> None:\nEOF\n",
+   "thought": "Perfect! Now I understand the structure. The fix should be to:\n\n1. Save a reference to the original MacroFunc before reassigning `expression`\n2. Generate the SQL string\n3. Check if the inner expression (the Anonymous node) has comments\n4. If it does, use `self.maybe_comment` to append them\n\nLet me now implement the fix:",
+   "response": "Perfect! Now I understand the structure. The fix should be to:\n\n1. Save a reference to the original MacroFunc before reassigning `expression`\n2. Generate the SQL string\n3. Check if the inner expression (the Anonymous node) has comments\n4. If it does, use `self.maybe_comment` to append them\n\nLet me now implement the fix:",
+   "delay_time": 19.76,
+   "delay_time_orig": 8.38,
+   "prompt_tokens": 21289,
+   "output_tokens": 380
+  },
+  {
+   "action": "cd /testbed && patch -p1 < fix.patch",
+   "thought": "",
+   "response": "",
+   "delay_time": 9.16,
+   "delay_time_orig": 4.05,
+   "prompt_tokens": 21688,
+   "output_tokens": 58
+  },
+  {
+   "action": "cd /testbed && python test_comment_simple.py",
+   "thought": "Good! Now let me test if the fix works:",
+   "response": "Good! Now let me test if the fix works:",
+   "delay_time": 9.56,
+   "delay_time_orig": 8.77,
+   "prompt_tokens": 21790,
+   "output_tokens": 69
+  },
+  {
+   "action": "cat > /testbed/test_edge_cases.py << 'EOF'\nfrom sqlmesh.core.dialect import parse, format_model_expressions\n\n# Test case 1: Multiple comments\nsql1 = \"\"\"MODEL (name test.model);\nSELECT @MACRO1() /* comment 1 */ + @MACRO2() /* comment 2 */\"\"\"\n\nprint(\"Test 1: Multiple comments\")\nprint(\"Original:\", sql1)\nexprs1 = parse(sql1)\nformatted1 = format_model_expressions(exprs1)\nprint(\"Formatted:\", formatted1)\nassert \"/* comment 1 */\" in formatted1\nassert \"/* comment 2 */\" in formatted1\nprint(\"✓ Passed\\n\")\n\n# Test case 2: Comment on macro with arguments\nsql2 = \"\"\"MODEL (name test.model);\nSELECT @MACRO(arg1, arg2) /* comment with args */\"\"\"\n\nprint(\"Test 2: Comment on macro with arguments\")\nprint(\"Original:\", sql2)\nexprs2 = parse(sql2)\nformatted2 = format_model_expressions(exprs2)\nprint(\"Formatted:\", formatted2)\nassert \"/* comment with args */\" in formatted2\nprint(\"✓ Passed\\n\")\n\n# Test case 3: No comment (should still work)\nsql3 = \"\"\"MODEL (name test.model);\nSELECT @MACRO()\"\"\"\n\nprint(\"Test 3: No comment\")\nprint(\"Original:\", sql3)\nexprs3 = parse(sql3)\nformatted3 = format_model_expressions(exprs3)\nprint(\"Formatted:\", formatted3)\nassert \"@MACRO()\" in formatted3\nprint(\"✓ Passed\\n\")\n\n# Test case 4: Known keyword macro (should use _macro_keyword_func_sql)\n# We need to check what KEYWORD_MACROS contains\nfrom sqlmesh.core.dialect import KEYWORD_MACROS\nprint(f\"KEYWORD_MACROS: {KEYWORD_MACROS}\")\n\n# Test case 5: Comment in different positions\nsql5 = \"\"\"MODEL (name test.model);\nSELECT \n  col1 /* inline comment */,\n  @MACRO() /* macro comment */\nFROM table1\"\"\"\n\nprint(\"\\nTest 5: Comments in different positions\")\nprint(\"Original:\", sql5)\nexprs5 = parse(sql5)\nformatted5 = format_model_expressions(exprs5)\nprint(\"Formatted:\", formatted5)\nassert \"/* macro comment */\" in formatted5\nprint(\"✓ Passed\\n\")\n\nprint(\"All tests passed!\")\nEOF\n",
+   "thought": "Excellent! The comment is now preserved. Let me test with more edge cases to ensure the fix is robust:",
+   "response": "Excellent! The comment is now preserved. Let me test with more edge cases to ensure the fix is robust:",
+   "delay_time": 33.73,
+   "delay_time_orig": 5.02,
+   "prompt_tokens": 21979,
+   "output_tokens": 792
+  },
+  {
+   "action": "cd /testbed && python test_edge_cases.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 9.53,
+   "delay_time_orig": 7.35,
+   "prompt_tokens": 22790,
+   "output_tokens": 58
+  },
+  {
+   "action": "cat > /testbed/test_keyword_macro.py << 'EOF'\nfrom sqlmesh.core.dialect import parse, format_model_expressions\n\n# Test keyword macro with comment\nsql = \"\"\"MODEL (name test.model);\nSELECT * FROM table1 \n@WHERE(col1 > 0) /* where clause comment */\"\"\"\n\nprint(\"Original:\", sql)\nexprs = parse(sql)\nformatted = format_model_expressions(exprs)\nprint(\"\\nFormatted:\", formatted)\n\n# The comment should be preserved if it's attached to the macro\nif \"/* where clause comment */\" in formatted:\n    print(\"\\n✓ Comment preserved on keyword macro\")\nelse:\n    print(\"\\n✗ Comment not found - need to check _macro_keyword_func_sql\")\nEOF\n",
+   "thought": "Great! All edge cases pass. Now let me test with keyword macros to ensure they also preserve comments:",
+   "response": "Great! All edge cases pass. Now let me test with keyword macros to ensure they also preserve comments:",
+   "delay_time": 17.02,
+   "delay_time_orig": 3.3,
+   "prompt_tokens": 23245,
+   "output_tokens": 278
+  },
+  {
+   "action": "cd /testbed && python test_keyword_macro.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 9.71,
+   "delay_time_orig": 5.66,
+   "prompt_tokens": 23542,
+   "output_tokens": 56
+  },
+  {
+   "action": "sed -n '573,582p' /testbed/sqlmesh/core/dialect.py",
+   "thought": "The keyword macro syntax is different. Let me check how keyword macros work:",
+   "response": "The keyword macro syntax is different. Let me check how keyword macros work:",
+   "delay_time": 10.78,
+   "delay_time_orig": 3.28,
+   "prompt_tokens": 24332,
+   "output_tokens": 80
+  },
+  {
+   "action": "cat > /testbed/test_keyword_macro2.py << 'EOF'\nfrom sqlmesh.core.dialect import parse, format_model_expressions, MacroFunc\n\n# Test a simple case first - let's see what gets parsed\nsql = \"\"\"SELECT @MY_MACRO() /* comment */\"\"\"\n\nprint(\"Original:\", sql)\nexprs = parse(sql)\nexpr = exprs[0]\n\n# Find the MacroFunc\ndef find_macro_func(node):\n    if isinstance(node, MacroFunc):\n        return node\n    if hasattr(node, 'expressions'):\n        for child in node.expressions:\n            result = find_macro_func(child)\n            if result:\n                return result\n    if hasattr(node, 'args'):\n        for key, child in node.args.items():\n            if isinstance(child, list):\n                for item in child:\n                    if hasattr(item, '__dict__'):\n                        result = find_macro_func(item)\n                        if result:\n                            return result\n            elif hasattr(child, '__dict__'):\n                result = find_macro_func(child)\n                if result:\n                    return result\n    return None\n\nmacro = find_macro_func(expr)\nif macro:\n    print(f\"\\nMacroFunc found: {macro}\")\n    print(f\"MacroFunc.this.name: {macro.this.name}\")\n    \n    from sqlmesh.core.dialect import KEYWORD_MACROS\n    if macro.this.name in KEYWORD_MACROS:\n        print(f\"This is a KEYWORD macro\")\n    else:\n        print(f\"This is a regular macro\")\nEOF\n",
+   "thought": "The `_macro_keyword_func_sql` function is called for keyword macros. It also needs to preserve comments. Let me check if it has the same issue:",
+   "response": "The `_macro_keyword_func_sql` function is called for keyword macros. It also needs to preserve comments. Let me check if it has the same issue:",
+   "delay_time": 24.01,
+   "delay_time_orig": 6.04,
+   "prompt_tokens": 24522,
+   "output_tokens": 475
+  },
+  {
+   "action": "cd /testbed && python test_keyword_macro2.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 10.24,
+   "delay_time_orig": 3.18,
+   "prompt_tokens": 25016,
+   "output_tokens": 57
+  },
+  {
+   "action": "cat > /testbed/fix2.patch << 'EOF'\n--- a/sqlmesh/core/dialect.py\n+++ b/sqlmesh/core/dialect.py\n@@ -574,10 +574,13 @@ def _model_kind_sql(self: Generator, expression: ModelKind) -> str:\n \n \n def _macro_keyword_func_sql(self: Generator, expression: exp.Expression) -> str:\n+    # Save reference to preserve comments from the inner expression\n+    inner_expression = expression\n     name = expression.name\n     keyword = name.replace(\"_\", \" \")\n     *args, clause = expression.expressions\n     macro = f\"@{name}({self.format_args(*args)})\"\n-    return self.sql(clause).replace(keyword, macro, 1)\n+    sql = self.sql(clause).replace(keyword, macro, 1)\n+    return self.maybe_comment(sql, inner_expression)\n \n \n def _macro_func_sql(self: Generator, expression: MacroFunc) -> str:\nEOF\n",
+   "thought": "Good. Now let me also check if `_macro_keyword_func_sql` needs the same fix. Looking at the code:\n\n```python\ndef _macro_keyword_func_sql(self: Generator, expression: exp.Expression) -> str:\n    name = expression.name\n    keyword = name.replace(\"_\", \" \")\n    *args, clause = expression.expressions\n    macro = f\"@{name}({self.format_args(*args)})\"\n    return self.sql(clause).replace(keyword, macro, 1)\n```\n\nThis function is called when a macro name is in `KEYWORD_MACROS`. It receives the inner expression (the Anonymous node), so we should apply the same fix here:",
+   "response": "Good. Now let me also check if `_macro_keyword_func_sql` needs the same fix. Looking at the code:\n\n```python\ndef _macro_keyword_func_sql(self: Generator, expression: exp.Expression) -> str:\n    name = expression.name\n    keyword = name.replace(\"_\", \" \")\n    *args, clause = expression.expressions\n    macro = f\"@{name}({self.format_args(*args)})\"\n    return self.sql(clause).replace(keyword, macro, 1)\n```\n\nThis function is called when a macro name is in `KEYWORD_MACROS`. It receives the inner expression (the Anonymous node), so we should apply the same fix here:",
+   "delay_time": 22.58,
+   "delay_time_orig": 7.19,
+   "prompt_tokens": 25133,
+   "output_tokens": 426
+  },
+  {
+   "action": "cd /testbed && patch -p1 < fix2.patch",
+   "thought": "",
+   "response": "",
+   "delay_time": 10.53,
+   "delay_time_orig": 3.02,
+   "prompt_tokens": 25578,
+   "output_tokens": 60
+  },
+  {
+   "action": "cd /testbed && python test_comment_simple.py",
+   "thought": "Now let me test again to ensure everything still works:",
+   "response": "Now let me test again to ensure everything still works:",
+   "delay_time": 10.73,
+   "delay_time_orig": 4.83,
+   "prompt_tokens": 25687,
+   "output_tokens": 65
+  },
+  {
+   "action": "cd /testbed && python test_edge_cases.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 10.46,
+   "delay_time_orig": 4.72,
+   "prompt_tokens": 25872,
+   "output_tokens": 55
+  },
+  {
+   "action": "cd /testbed && python -m pytest tests/core/test_format.py -xvs",
+   "thought": "Perfect! Now let me run the existing tests to make sure I haven't broken anything:",
+   "response": "Perfect! Now let me run the existing tests to make sure I haven't broken anything:",
+   "delay_time": 11.47,
+   "delay_time_orig": 5.42,
+   "prompt_tokens": 26324,
+   "output_tokens": 81
+  },
+  {
+   "action": "cd /testbed && python -c \"from sqlmesh.core.dialect import parse, format_model_expressions; sql = 'MODEL (name test);\\nSELECT 1'; exprs = parse(sql); print(format_model_expressions(exprs))\"",
+   "thought": "There's an unrelated error in the test setup. Let me try running a simpler test to verify my changes don't break anything:",
+   "response": "There's an unrelated error in the test setup. Let me try running a simpler test to verify my changes don't break anything:",
+   "delay_time": 13.74,
+   "delay_time_orig": 5.39,
+   "prompt_tokens": 28512,
+   "output_tokens": 127
+  },
+  {
+   "action": "find /testbed/tests -name \"*.py\" -exec grep -l \"format_model_expressions\\|_macro_func_sql\" {} \\;",
+   "thought": "Good! Let me check if there are any other tests related to dialect or formatting:",
+   "response": "Good! Let me check if there are any other tests related to dialect or formatting:",
+   "delay_time": 12.99,
+   "delay_time_orig": 5.53,
+   "prompt_tokens": 28675,
+   "output_tokens": 103
+  },
+  {
+   "action": "cd /testbed && python -m pytest tests/core/test_dialect.py -xvs -k macro",
+   "thought": "",
+   "response": "",
+   "delay_time": 11.84,
+   "delay_time_orig": 6.61,
+   "prompt_tokens": 28823,
+   "output_tokens": 67
+  },
+  {
+   "action": "cd /testbed && python -m pytest tests/core/test_dialect.py -x",
+   "thought": "Great! The macro-related tests pass. Let me run all the dialect tests:",
+   "response": "Great! The macro-related tests pass. Let me run all the dialect tests:",
+   "delay_time": 12.66,
+   "delay_time_orig": 6.71,
+   "prompt_tokens": 30092,
+   "output_tokens": 79
+  },
+  {
+   "action": "cat > /testbed/test_comprehensive_comments.py << 'EOF'\nfrom sqlmesh.core.dialect import parse, format_model_expressions\n\ndef test_case(name, sql, expected_comments):\n    print(f\"\\nTest: {name}\")\n    print(f\"Original:\\n{sql}\")\n    exprs = parse(sql)\n    formatted = format_model_expressions(exprs)\n    print(f\"\\nFormatted:\\n{formatted}\")\n    \n    for comment in expected_comments:\n        if comment in formatted:\n            print(f\"✓ Comment preserved: {comment}\")\n        else:\n            print(f\"✗ Comment MISSING: {comment}\")\n            return False\n    return True\n\n# Test 1: Comment on macro function\ntest1 = test_case(\n    \"Comment on macro function\",\n    \"\"\"MODEL (name test.model);\nSELECT @MACRO() /* this is a comment */\"\"\",\n    [\"/* this is a comment */\"]\n)\n\n# Test 2: Multiple macros with comments\ntest2 = test_case(\n    \"Multiple macros with comments\",\n    \"\"\"MODEL (name test.model);\nSELECT @MACRO1() /* comment 1 */ + @MACRO2() /* comment 2 */\"\"\",\n    [\"/* comment 1 */\", \"/* comment 2 */\"]\n)\n\n# Test 3: Macro with arguments and comment\ntest3 = test_case(\n    \"Macro with arguments and comment\",\n    \"\"\"MODEL (name test.model);\nSELECT @MACRO(arg1, arg2) /* comment with args */\"\"\",\n    [\"/* comment with args */\"]\n)\n\n# Test 4: Original issue from PR description\ntest4 = test_case(\n    \"Original PR issue\",\n    \"\"\"MODEL (name test.model);\nSELECT\n  *\nFROM underlying\nWHERE\n  @MY_CUSTOM_MACRO() /* this comment gets removed by sqlmesh format */\"\"\",\n    [\"/* this comment gets removed by sqlmesh format */\"]\n)\n\n# Test 5: Comment on column (should also be preserved)\ntest5 = test_case(\n    \"Comment on regular column\",\n    \"\"\"MODEL (name test.model);\nSELECT col1 /* inline comment */, col2 FROM table1\"\"\",\n    [\"/* inline comment */\"]\n)\n\n# Test 6: No comments (regression test)\ntest6_sql = \"\"\"MODEL (name test.model);\nSELECT @MACRO()\"\"\"\nprint(f\"\\nTest: No comments\")\nprint(f\"Original:\\n{test6_sql}\")\nexprs6 = parse(test6_sql)\nformatted6 = format_model_expressions(exprs6)\nprint(f\"\\nFormatted:\\n{formatted6}\")\nif \"@MACRO()\" in formatted6:\n    print(\"✓ Works without comments\")\n    test6 = True\nelse:\n    print(\"✗ Failed without comments\")\n    test6 = False\n\n# Summary\nprint(\"\\n\" + \"=\"*80)\nif all([test1, test2, test3, test4, test5, test6]):\n    print(\"✓ ALL TESTS PASSED!\")\nelse:\n    print(\"✗ SOME TESTS FAILED\")\n    exit(1)\nEOF\n",
+   "thought": "Excellent! All dialect tests pass. Now let me create a comprehensive test to verify that comments are preserved in various scenarios:",
+   "response": "Excellent! All dialect tests pass. Now let me create a comprehensive test to verify that comments are preserved in various scenarios:",
+   "delay_time": 43.24,
+   "delay_time_orig": 5.84,
+   "prompt_tokens": 31333,
+   "output_tokens": 984
+  },
+  {
+   "action": "cd /testbed && python test_comprehensive_comments.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 12.75,
+   "delay_time_orig": 6.94,
+   "prompt_tokens": 32336,
+   "output_tokens": 59
+  },
+  {
+   "action": "cd /testbed && git diff sqlmesh/core/dialect.py",
+   "thought": "Perfect! All tests pass. Now let me check the actual changes I made to the file:",
+   "response": "Perfect! All tests pass. Now let me check the actual changes I made to the file:",
+   "delay_time": 13.64,
+   "delay_time_orig": 4.65,
+   "prompt_tokens": 32932,
+   "output_tokens": 80
+  },
+  {
+   "action": "cat > /testbed/test_pr_example.py << 'EOF'\nfrom sqlmesh.core.dialect import parse, format_model_expressions\n\n# Exact example from PR description\nsql = \"\"\"SELECT\n  *\nFROM underlying\nWHERE\n  @MY_CUSTOM_MACRO() /* this comment gets removed by sqlmesh format */\"\"\"\n\nprint(\"Original SQL:\")\nprint(sql)\nprint(\"\\n\" + \"=\"*80 + \"\\n\")\n\n# Parse and format (need to add MODEL statement for format_model_expressions)\nfull_sql = \"MODEL (name test.model);\\n\\n\" + sql\nexprs = parse(full_sql)\nformatted = format_model_expressions(exprs)\n\nprint(\"Formatted SQL:\")\nprint(formatted)\nprint(\"\\n\" + \"=\"*80 + \"\\n\")\n\n# Check if comment is preserved\nif \"/* this comment gets removed by sqlmesh format */\" in formatted:\n    print(\"✓ SUCCESS: Comment was preserved!\")\n    print(\"The issue described in the PR has been fixed.\")\nelse:\n    print(\"✗ FAILURE: Comment was still removed!\")\n    exit(1)\nEOF\n",
+   "thought": "Perfect! The changes look good. Let me now verify the fix one more time with the exact example from the PR description:",
+   "response": "Perfect! The changes look good. Let me now verify the fix one more time with the exact example from the PR description:",
+   "delay_time": 24.48,
+   "delay_time_orig": 4.04,
+   "prompt_tokens": 33447,
+   "output_tokens": 400
+  },
+  {
+   "action": "cd /testbed && python test_pr_example.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 13.16,
+   "delay_time_orig": 4.89,
+   "prompt_tokens": 33866,
+   "output_tokens": 56
+  },
+  {
+   "action": "cd /testbed && rm -f test_*.py fix.patch fix2.patch",
+   "thought": "Excellent! The fix works perfectly. Now let me clean up the test files and create a final patch:",
+   "response": "Excellent! The fix works perfectly. Now let me clean up the test files and create a final patch:",
+   "delay_time": 14.18,
+   "delay_time_orig": 4.59,
+   "prompt_tokens": 34047,
+   "output_tokens": 85
+  },
+  {
+   "action": "cd /testbed && git status",
+   "thought": "Let me verify the changes one more time and check if there are any other files that might need updating:",
+   "response": "Let me verify the changes one more time and check if there are any other files that might need updating:",
+   "delay_time": 13.92,
+   "delay_time_orig": 5.25,
+   "prompt_tokens": 34151,
+   "output_tokens": 76
+  },
+  {
+   "action": "cd /testbed && rm sqlmesh/core/dialect.py.orig",
+   "thought": "",
+   "response": "",
+   "delay_time": 13.43,
+   "delay_time_orig": 7.63,
+   "prompt_tokens": 34383,
+   "output_tokens": 59
+  },
+  {
+   "action": "cd /testbed && git diff sqlmesh/core/dialect.py > patch.txt",
+   "thought": "Now let me create the final patch:",
+   "response": "Now let me create the final patch:",
+   "delay_time": 13.89,
+   "delay_time_orig": 5.56,
+   "prompt_tokens": 34461,
+   "output_tokens": 72
+  },
+  {
+   "action": "cat patch.txt",
+   "thought": "",
+   "response": "",
+   "delay_time": 13.15,
+   "delay_time_orig": 8.75,
+   "prompt_tokens": 34552,
+   "output_tokens": 49
+  },
+  {
+   "action": "cd /testbed && python -m pytest tests/core/test_dialect.py -x -q",
+   "thought": "Perfect! Let me run a few more tests to ensure everything is working correctly:",
+   "response": "Perfect! Let me run a few more tests to ensure everything is working correctly:",
+   "delay_time": 14.35,
+   "delay_time_orig": 8.5,
+   "prompt_tokens": 35036,
+   "output_tokens": 80
+  },
+  {
+   "action": "cd /testbed && python -m pytest tests/core/test_model.py -x -q -k \"format\" 2>&1 | head -50",
+   "thought": "Perfect! All tests pass. Let me also run the model and audit tests to make sure nothing is broken:",
+   "response": "Perfect! All tests pass. Let me also run the model and audit tests to make sure nothing is broken:",
+   "delay_time": 15.41,
+   "delay_time_orig": 5.63,
+   "prompt_tokens": 36139,
+   "output_tokens": 101
+  },
+  {
+   "action": "cat > /testbed/final_verification.py << 'EOF'\n#!/usr/bin/env python3\n\"\"\"\nFinal verification that the fix for comment preservation in sqlmesh format works correctly.\n\nThis script tests the exact scenario described in the PR:\n- SQL with a comment on a macro function call\n- The comment should be preserved after formatting\n\"\"\"\n\nfrom sqlmesh.core.dialect import parse, format_model_expressions\n\ndef test_pr_issue():\n    \"\"\"Test the exact issue from the PR description\"\"\"\n    print(\"=\"*80)\n    print(\"Testing PR Issue: sqlmesh format strips comment\")\n    print(\"=\"*80)\n    \n    # The exact SQL from the PR description\n    original_sql = \"\"\"SELECT\n  *\nFROM underlying\nWHERE\n  @MY_CUSTOM_MACRO() /* this comment gets removed by sqlmesh format */\"\"\"\n    \n    print(\"\\nOriginal SQL:\")\n    print(original_sql)\n    \n    # Add MODEL statement for proper formatting\n    full_sql = \"MODEL (name test.model);\\n\\n\" + original_sql\n    \n    # Parse and format\n    expressions = parse(full_sql)\n    formatted_sql = format_model_expressions(expressions)\n    \n    print(\"\\nFormatted SQL:\")\n    print(formatted_sql)\n    \n    # Verify the comment is preserved\n    comment_text = \"/* this comment gets removed by sqlmesh format */\"\n    if comment_text in formatted_sql:\n        print(\"\\n\" + \"=\"*80)\n        print(\"✓ SUCCESS: Comment was preserved!\")\n        print(\"=\"*80)\n        return True\n    else:\n        print(\"\\n\" + \"=\"*80)\n        print(\"✗ FAILURE: Comment was removed!\")\n        print(\"=\"*80)\n        return False\n\ndef test_additional_cases():\n    \"\"\"Test additional edge cases\"\"\"\n    print(\"\\n\" + \"=\"*80)\n    print(\"Testing Additional Edge Cases\")\n    print(\"=\"*80)\n    \n    test_cases = [\n        (\"Multiple macros with comments\", \n         \"MODEL (name t);\\nSELECT @M1() /* c1 */ + @M2() /* c2 */\",\n         [\"/* c1 */\", \"/* c2 */\"]),\n        \n        (\"Macro with arguments and comment\",\n         \"MODEL (name t);\\nSELECT @MACRO(a, b) /* comment */\",\n         [\"/* comment */\"]),\n         \n        (\"No comment (regression)\",\n         \"MODEL (name t);\\nSELECT @MACRO()\",\n         []),\n    ]\n    \n    all_passed = True\n    for name, sql, expected_comments in test_cases:\n        print(f\"\\nTest: {name}\")\n        expressions = parse(sql)\n        formatted = format_model_expressions(expressions)\n        \n        passed = True\n        for comment in expected_comments:\n            if comment not in formatted:\n                print(f\"  ✗ Missing: {comment}\")\n                passed = False\n                all_passed = False\n        \n        if passed:\n            print(f\"  ✓ Passed\")\n    \n    return all_passed\n\nif __name__ == \"__main__\":\n    pr_test_passed = test_pr_issue()\n    additional_tests_passed = test_additional_cases()\n    \n    print(\"\\n\" + \"=\"*80)\n    if pr_test_passed and additional_tests_passed:\n        print(\"✓ ALL TESTS PASSED - FIX IS WORKING CORRECTLY\")\n        print(\"=\"*80)\n        exit(0)\n    else:\n        print(\"✗ SOME TESTS FAILED\")\n        print(\"=\"*80)\n        exit(1)\nEOF\nchmod +x /testbed/final_verification.py\n",
+   "thought": "Good! Let me create one final comprehensive test to demonstrate the fix:",
+   "response": "Good! Let me create one final comprehensive test to demonstrate the fix:",
+   "delay_time": 50.12,
+   "delay_time_orig": 3.29,
+   "prompt_tokens": 37248,
+   "output_tokens": 1131
+  },
+  {
+   "action": "cd /testbed && python final_verification.py",
+   "thought": "",
+   "response": "",
+   "delay_time": 14.6,
+   "delay_time_orig": 8.0,
+   "prompt_tokens": 38398,
+   "output_tokens": 54
+  },
+  {
+   "action": "cd /testbed && rm final_verification.py",
+   "thought": "Perfect! Everything is working correctly. Let me clean up and submit the final patch:",
+   "response": "Perfect! Everything is working correctly. Let me clean up and submit the final patch:",
+   "delay_time": 15.36,
+   "delay_time_orig": 7.38,
+   "prompt_tokens": 38666,
+   "output_tokens": 74
+  },
+  {
+   "action": "cat patch.txt",
+   "thought": "Now let me verify the patch one last time:",
+   "response": "Now let me verify the patch one last time:",
+   "delay_time": 14.92,
+   "delay_time_orig": 3.37,
+   "prompt_tokens": 38759,
+   "output_tokens": 60
+  },
+  {
+   "action": "submit",
+   "thought": "Perfect! The patch looks good. Let me submit it:",
+   "response": "Perfect! The patch looks good. Let me submit it:",
+   "delay_time": 15.42,
+   "delay_time_orig": 4.46,
+   "prompt_tokens": 39254,
+   "output_tokens": 70
+  }
+ ],
+ "history": [],
+ "info": {
+  "instance_id": "tobikodata__sqlmesh-3093",
+  "source": "nvidia/Open-SWE-Traces minisweagent/swe-rebench-v2",
+  "trajectory_id": null,
+  "resolved": null
+ },
+ "replay_config": {},
+ "delay_model": {
+  "formula": "prompt_tokens/prefill + output_tokens/decode",
+  "prefill_tps": 3000.0,
+  "decode_tps": 30.0,
+  "tokenizer": "cl100k_base",
+  "token_source": "nvidia/Open-SWE-Traces minisweagent/swe-rebench-v2",
+  "retimed_at": "2026-09-20 14:10:16"
+ }
+}
